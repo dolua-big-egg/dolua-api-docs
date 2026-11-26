@@ -1,6 +1,6 @@
 # pwm
 
-**文档版本** `1.1.1`
+**文档版本** `1.1.2`
 
 对象化硬件 PWM。按模块管脚号或芯片 PAD 打开一路，再 `start` 出波。波形由 TIMER 或常电 APWM 产生，不是 GPIO 翻转。
 
@@ -11,6 +11,8 @@ local pwm = require("pwm")
 平台预加载模块，无需额外 `.lua` 文件。
 
 同一颗脚不要再 `gpio.open`。开发板 NET 灯若接到 PWM 脚，先把 `rtu_config.cfg` 里 `net_led` 的 `enable` 设成 `0`，否则和脚本抢脚。
+
+SIM 热插拔开启时，固件用 TIMER4 做消抖，和 `MODE_TIMER` 抢这一路。`pwm.pins()` 里 `timer` 为 4 的脚不要在热插拔开着时用硬件 PWM。开关在 `rtu_config.cfg` 的 `[sim] sim_hot`：`1` 开启（从未写过时默认 `1`），`0` 关闭。见 [rtu_config 的 `[sim]`](../rtu_config/rtu_config.md)。常电 APWM 不走 TIMER，不受这项占用影响。
 
 ---
 
@@ -461,6 +463,8 @@ end
 
 硬件定时器 PWM，最多 **6** 路（通道 0～5），一路同时只能被一个对象占用。同一 `timer` 号的两颗脚不能一起 `start`。
 
+`[sim] sim_hot` 为 `1` 时，TIMER4 被 SIM 热插拔消抖占用。正相 `timer` 为 4 的脚再 `start` 走 `MODE_TIMER`，会改写这一路，消抖和 PWM 波形都会被冲掉。要在这些脚上用硬件 PWM，把 `rtu_config.cfg` 的 `sim_hot` 写成 `0`。字段说明见 [rtu_config 的 `[sim]`](../rtu_config/rtu_config.md)。
+
 `freq` 必须小于 `clk`。默认 26 M 可做 1 kHz 呼吸灯，也可以 1 MHz（示波器才能看清）。占空比分辨率 ≈ 时钟 / 频率。
 
 示例见 [examples/nt26/peripherals/pwm/timer](../../../../../examples/nt26/peripherals/pwm/timer)、`timer_mhz`。
@@ -555,7 +559,7 @@ comp = { type = pwm.INPUT_PINNO, id = n_pin }
 
 | 项 | 上限 / 说明 |
 | --- | --- |
-| TIMER 通道 | **6** 路（0～5），一路一主 |
+| TIMER 通道 | **6** 路（0～5），一路一主。`sim_hot=1` 时 TIMER4 被 SIM 热插拔占用 |
 | APWM 通道 | **3** 路（0～2） |
 | 同一 PAD | 同时只能被一个 pwm 对象打开 |
 | 占空比 | 0～100 |
@@ -636,3 +640,4 @@ ch:start({
 | 1.0.1 | 2026-09-04 | 修正跨目录文档链接，demo 路径改为 examples/ |
 | 1.1.0 | 2026-09-05 | 补全错误文案/错误码与可能原因 |
 | 1.1.1 | 2026-09-09 | 脚号对照改为 `gpio.BY_PINNO` |
+| 1.1.2 | 2026-11-23 | 补充热插拔占用 TIMER4，与 `timer` 为 4 的 `MODE_TIMER` 冲突；开关为 `rtu_config.cfg` 的 `[sim] sim_hot` |

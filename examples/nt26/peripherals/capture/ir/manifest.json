@@ -1,0 +1,35 @@
+{
+  "id": "ir_nec",
+  "name": "红外 NEC 读码",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "低",
+  "tags": [
+    "capture",
+    "ir",
+    "nec"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": null,
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "capture",
+      "log",
+      "rt"
+    ],
+    "pins": [],
+    "peripherals": [],
+    "controllers": [
+      "TIMER0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "用 capture 抓红外接收头解调脚，在 Lua 里解 NEC 地址和按键。接收头 DATA 接 PIN22，TIMER0，26 MHz 双边沿。\n"
+}

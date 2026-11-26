@@ -51,6 +51,8 @@
 | [wifiscan](network/wifiscan) | [wifiscan](../../docs/dolua-api/nt26/api/network/wifiscan.md) |
 | [smtp](network/smtp)（[smtp_starttls](network/smtp/smtp_starttls)、[smtp_implicit](network/smtp/smtp_implicit)） | [smtp](../../docs/dolua-api/nt26/api/network/smtp.md)（固件 `NT26-PRO-RTU-D1.3.2` 起） |
 
+固件 2.0.0 的 MQTT 配置和完整脚本示例请参阅 [Lua MQTT 手册](../../docs/dolua-api/nt26/api/network/mqtt.md#16-完整示例)。既有 Lua 例程中的 `reconnect_interval_ms` 在 2.0.0 会被忽略。若例程写了 `poll_interval_ms = 30`，30 ms 仅用于快速重连阶段。
+
 ## storage — 存储
 
 | 工程 | API |

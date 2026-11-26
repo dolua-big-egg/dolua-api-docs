@@ -2,7 +2,7 @@
 
 **文档版本** `1.0.0`
 
-载荷、主题、URL、心跳包、注册包、IO 上报模板、短信转发模板里的 `<#名字>`，在真正发出去之前换成当时的值。配置段是 [`[maping]`](../../api/rtu_config/rtu_config.md#18-maping)，AT 开关是 [`AT+DEVICECFG`](../manual/sys.md#11-atdevicecfg) 的 `map.*`。
+载荷、主题、URL、心跳包、注册包、IO 上报模板、短信转发模板里的 `<#名字>`，在真正发出去之前换成当时的值。配置段是 [`[maping]`](../../api/rtu_config/rtu_config.md#18-maping)，AT 开关是 [`AT+DEVICECFG`](../manual/sys.md#10-atdevicecfg) 的 `map.*`。
 
 名字区分大小写。认不出的标记原样留下。认得、但这一下拿不到值时，换成四个字符 `null`。
 
@@ -242,7 +242,7 @@ Socket 同步/异步发送如果展开失败（缓冲不够一类），改发**�
 | 内容 | 位置 |
 | --- | --- |
 | `[maping]` 每个开关 | [rtu_config 第 18 节](../../api/rtu_config/rtu_config.md#18-maping) |
-| `AT+DEVICECFG="map.*"` | [sys.md](../manual/sys.md#11-atdevicecfg) |
+| `AT+DEVICECFG="map.*"` | [sys.md](../manual/sys.md#10-atdevicecfg) |
 | IO 模板 `tpl_bytes` | [rtu_config 第 19 节](../../api/rtu_config/rtu_config.md#19-io--ion--iotemplaten) |
 | 短信模板 | [sms.md](../manual/sms.md)、[rtu_config 第 27 节](../../api/rtu_config/rtu_config.md#27-sms--smsn) |
 | MQTT 主题里的 `<#IMEI>` | [MQTT 专栏](mqtt.md)、[度云物联专栏](5giot.md) |

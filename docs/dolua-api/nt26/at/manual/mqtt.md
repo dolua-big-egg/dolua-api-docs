@@ -1,8 +1,8 @@
 #  MQTT
 
-**文档版本** `1.0.5`
+**文档版本** `1.1.0`
 
-**固件版本 1.4.4** 修复 MQTT 底层部分发送后继续发送时仍使用原始整包长度的问题，改为只发送剩余字节；零字节或非法长度返回按发送失败处理。`MQTTSYNC`、`MQTTASYNC` 和通道透传发布共用此修复。
+**适用固件** `2.0.0`。支持 MQTT 3.1、3.1.1 和 5.0，默认使用 3.1.1。
 
 配置并收发模组上的 **4 路 MQTT 通道**。指令走应用 AT 口（主串口 / USB AT 等），与 [`rtu_config.cfg` 的 `[mqtt.N]`](../../api/rtu_config/rtu_config.md#10-mqttn) 以及主题槽 [`[mqtt.N.subscribe.M]` / `[mqtt.N.publish.M]`](../../api/rtu_config/rtu_config.md#11-mqttnsubscribem--mqttnpublishm) 读写**同一份持久化配置**。通道号一律 **1～4**，与配置段 `[mqtt.1]`～`[mqtt.4]` 对应。
 
@@ -112,7 +112,7 @@ MQTT 的 N 与 Socket / RTU 任务是**同一路**；HTTP 是另一套 1～5。�
 
 - 通道数 **4**。`<id>` = 1、2、3、4。越界回 `"error id"`。
 - 每通道 **10** 个订阅槽、**10** 个发布槽。槽号 `<topic_id>` = 1～10（`MQTTCLRRET` 除外，见该条）。
-- **写配置的指令只落盘，不拆已经建立的连接，也不立刻改正在跑的 runtime。** 正在连的通道仍用启动时读到的值。要让新主机/端口/鉴权/遗嘱/主题表生效：停通道再启、或按产品流程重新加载配置 / 复位。
+- **写配置的指令只落盘，不拆已经建立的连接，也不立刻改正在跑的 runtime。** 正在连的通道仍用启动时读到的值。写入协议版本、主机、鉴权或主题等配置后，重启设备使通道读入新值。
 - **立刻执行、改 runtime 的指令**：`MQTTSYNC` / `MQTTASYNC`（当场发布）、`MQTTCLRRET`（当场发空包清 retain）。通道必须已经起来且允许发布，否则失败。
 - 仅写 `AT+MQTT` 而 RTU 任务没开（`[task.N] en=0` 或 `task_id` 不是 MQTT）时，配置在、业务通道可能仍不起。发布会失败。
 - TLS：`ssl_level=0` 不走 TLS；`1` 不校验；`2` 校验服务端；`3` 双向。`ssl_id` 引用 [SSL 证书组 1～3](ssl.md)，与 HTTP 的证书组是同一套 1～3，**不是** MQTT 通道号。
@@ -124,14 +124,13 @@ MQTT 的 N 与 Socket / RTU 任务是**同一路**；HTTP 是另一套 1～5。�
 | `server_port` | 1883 |
 | `platform` | 0（普通） |
 | `clean_session` | 1 |
+| `protocol_version` | 4（MQTT 3.1.1） |
 | `keepalive_interval` | 60 s |
 | `connect_timeout_ms` | 5000 |
 | `command_timeout_ms` | 30000 |
-| `reconnect_interval_ms` | 5000 |
-| `send_buffer_size` / `recv_buffer_size` | 4096 / 4096 |
+| `send_buffer_size` / `recv_buffer_size` | 8192 / 8192 |
 | `callback_queue_mem_max` | 30720 |
-| `poll_interval_ms` | 30（可写范围 20～10000） |
-| `yield_timeout_*` | 70 / 5000 / 30000 / 30000 ms（均不可为 0） |
+| `poll_interval_ms` | 200 ms（20～500 ms，快速重连） |
 | `ssl_id` | 1 |
 | `ssl_level` | 0（关 TLS） |
 | 遗嘱 | 关，主题/消息空，QoS 0，retain 0 |
@@ -274,7 +273,7 @@ AT+MQTTCFG=<id>?
 
 成功时连续输出该通道每一项，最后一行带 `OK`。顺序固定：
 
-`enable` → `server_host` → `server_port` → `platform` → `auth1`～`auth4` → 超时/缓冲/yield → 遗嘱五项 → `ssl_id` / `ssl_level` → `subscribe_1_topic` / `subscribe_1_qos` … `subscribe_10_*` → `publish_1_topic` / `publish_1_qos` / `publish_1_retain` … `publish_10_*`。
+`enable` → `server_host` → `server_port` → `platform` → `auth1`～`auth4` → `keepalive_interval` → `clean_session` → `protocol_version` → 超时 / 缓冲 / 快速重连间隔 → 遗嘱五项 → `ssl_id` / `ssl_level` → `subscribe_1_topic` / `subscribe_1_qos` … `subscribe_10_*` → `publish_1_topic` / `publish_1_qos` / `publish_1_retain` … `publish_10_*`。
 
 全量查询**不**额外打 `host` / `port` 别名行（与 `server_host` / `server_port` 同值）。订阅槽不打 `retain`。
 
@@ -321,19 +320,15 @@ AT+MQTTCFG=<id>,"<key>",<value>
 | `server_port` / `port` | 整数 | 1～65535 | 0 会 `value` 失败 |
 | `platform` | 整数 | 0=普通，1=OneNET，2=DoIoT | 也可用 `AT+MQTTPLATFORM` 写字符串 |
 | `auth1`～`auth4` | 字符串 | 0～127 | 可空；含义见配置文件第 10.2 节 |
-| `keepalive_interval` | 整数 秒 | 0～4294967295 | MQTT keepalive |
+| `protocol_version` | 整数 | 3、4 或 5 | 分别对应 MQTT 3.1、3.1.1、5.0。默认 4 |
+| `keepalive_interval` | 整数 秒 | 0～4294967295 | 0 使用默认 60 s，运行时限制为 10～65535 s |
 | `clean_session` | 整数 | 0 或 1 | 清会话。OneNET 连上时会强制按 1 用 |
 | `connect_timeout_ms` | 整数 ms | 0～4294967295 | 连接超时 |
 | `command_timeout_ms` | 整数 ms | 同上 | 命令超时 |
-| `reconnect_interval_ms` | 整数 ms | 同上 | 重连间隔 |
-| `send_buffer_size` | 整数 | 同上 | 发缓冲 |
-| `recv_buffer_size` | 整数 | 同上 | 收缓冲 |
+| `send_buffer_size` | 整数 字节 | 同上 | 单条发布的载荷上限，2048～32768，0 使用默认 8192 |
+| `recv_buffer_size` | 整数 字节 | 同上 | 运行时为 2048～32768，0 使用默认 8192 |
 | `callback_queue_mem_max` | 整数 | 4096～262144 | 回调队列内存上限 |
-| `poll_interval_ms` | 整数 ms | 20～10000 | 轮询 |
-| `yield_timeout_normal_ms` | 整数 ms | ≥ 1 | 正常 yield，**0 非法** |
-| `yield_timeout_low_power_ms` | 整数 ms | ≥ 1 | 低功耗 yield |
-| `yield_timeout_ultra_low_power_ms` | 整数 ms | ≥ 1 | 超低功耗 yield |
-| `yield_timeout_psm_plus_ms` | 整数 ms | ≥ 1 | PSM+ yield |
+| `poll_interval_ms` | 整数 ms | 20～500 | 快速阶段每次建连失败后的等待时间，默认 200 ms |
 | `will_enable` | 整数 | 0 或 1 | 是否带遗嘱 |
 | `will_topic` | 字符串 | 0～127 | 遗嘱主题 |
 | `will_message` | 字符串 | 0～255 | 遗嘱消息 |
@@ -347,13 +342,30 @@ AT+MQTTCFG=<id>,"<key>",<value>
 | `publish_<M>_qos` | 整数 | 0～2 | |
 | `publish_<M>_retain` | 整数 | 0 或 1 | 订阅槽没有这项 |
 
-`<value>` 可以是十进制数，或带/不带引号的文本。主机类必须能解析成非空字符串。数值类解析失败 → `"error value"`。越界（端口 0、`ssl_id` 不是 1～3、yield 为 0 等）→ `"error value"`。未知 key → `"error key"`。
+`<value>` 可以是十进制数，或带/不带引号的文本。主机类必须能解析成非空字符串。数值类解析失败 → `"error value"`。越界（端口 0、`ssl_id` 不是 1～3、协议版本不在 3～5 等）→ `"error value"`。未知 key → `"error key"`。
 
 **应答（成功）** 与单项查询同形，回显写入后的值。
 
 **失败 reason**：`param`、`id`、`key`、`value`、`read`、`save`、`overflow`、`malloc`。
 
+已连接时，Socket 收发事件、发送请求及协议心跳截止时间可唤醒 MQTT 线程。建连失败后的前 5 秒按 `poll_interval_ms` 等待，满 5 秒仍失败后每次固定等 **500 ms** 再试。
+
+四项 `yield_timeout_*_ms` 和 `reconnect_interval_ms` 已在固件 **2.0.0** 中移除，查询或设置这些旧 key 会返回 `"error key"`。
+
+MQTT 5.0 根据接收缓冲和下行队列预算向 broker 宣告 `Maximum Packet Size` 和 `Receive Maximum`，并应用 CONNACK 中的 `Server Keep Alive` 和 `Maximum Packet Size`。`clean_session=1` 对应 Clean Start 和会话过期 0 秒，`clean_session=0` 请求继续会话且设置最长会话过期值 `4294967295`。OneNET 仍使用清会话。AT 当前只开放本页列出的通道参数。MQTT 5.0 的用户属性、主题别名等字段没有对应的 AT 参数。接收容量示例见 [RTU 配置手册](../../api/rtu_config/rtu_config.md#10-mqttn)。
+
 ### 5.5 示例
+
+将通道 1 改为 MQTT 5.0。查询会立即显示已保存的值，设备重启后下一次 CONNECT 才使用它。
+
+~~~text
+AT+MQTTCFG=1,"protocol_version",5
++MQTTCFG: 1,"protocol_version",5
+
+OK
+~~~
+
+其余通道项示例。
 
 ```lua
 AT+MQTTCFG=1,"server_host","broker.example.com"
@@ -752,8 +764,9 @@ ERROR
 | `rsp` | 不是 0/1 |
 | `data` | 第六参存在但不是裸数据 |
 | `send` | 通道未起、未连接、底层发布失败 |
+| `packet_too_large` | 映射后的载荷超出单条发布上限，或完整报文超出 broker 限制 |
 
-**`rsp=0`**：发布成功或 `send` 失败都没有 `+MQTTSYNC` / `OK` / `ERROR`。解析错误仍会回 ERROR。
+**`rsp=0`** 时，过长载荷按实际单条上限顺序拆成多条 PUBLISH。发布阶段保持静默，解析错误仍回 `ERROR`。
 
 ### 10.3 示例
 
@@ -824,11 +837,11 @@ OK
 
 `<len>` 是入队前的原始长度，**不是**对端已收到的长度。
 
-固件 **1.4.4** 的 UART 单包最大可设为 30720 字节，设置及重启生效方式见 [UARTQUE](uart.md#4-atuartque)。MQTT 的 `send_buffer_size` 最大仍为 16384 字节，须容纳载荷、主题和报文头；扩大 UART 接收包不会扩大 MQTT 报文容量，入队成功也不保证后续序列化和发送成功。
+UART 单包最大可设为 30720 字节，设置及生效方式见 [UARTQUE](uart.md#4-atuartque)。固件 2.0.0 的 MQTT `send_buffer_size` 表示单条 PUBLISH 的载荷上限，最大为 32768 字节，底层为报头单独预留空间。MQTT 5.0 上行还受 broker 在 CONNACK 中声明的整包大小限制。异步发布成功表示已入队，等待发送的消息会在断开时清空。连续入队的 QoS 0 小包在队列有积压时可合发，单条就绪时立即发送。
 
-失败 reason：`param` / `id` / `topic` / `qos` / `retain` / `rsp` / `data` / **`enqueue`**。
+失败 reason 包括 `param`、`id`、`topic`、`qos`、`retain`、`rsp`、`data`、`enqueue` 和 `packet_too_large`。
 
-`rsp=0`：发布成败无任何 AT 应答；解析错误仍回 ERROR。
+`rsp=0` 时，过长载荷按实际单条上限顺序拆成多条 PUBLISH。各段沿用同一 Topic、QoS 和 Retain。Retain=1 时，broker 的最终保留消息是最后一段。发布阶段保持静默，解析错误仍回 `ERROR`。
 
 ### 11.3 示例
 
@@ -1008,6 +1021,7 @@ OK
 | `data` | MQTTSYNC / MQTTASYNC | 第六参不是 TAILRAW |
 | `send` | MQTTSYNC / MQTTCLRRET | 同步发布或清 retain 失败 |
 | `enqueue` | MQTTASYNC | 异步入队失败（未连接、队列满等） |
+| `packet_too_large` | MQTTSYNC / MQTTASYNC | `rsp=1` 时，单条发布超过载荷或报文上限 |
 
 ---
 
@@ -1040,3 +1054,4 @@ OK
 | 1.0.3 | 2026-09-20 | 文首与联调链到 [专栏 · MQTT 连接度云物联（玄武）](../topics/5giot.md) |
 | 1.0.4 | 2026-09-20 | 写明 `mqtts.doiot.cn` 是普通 MQTT 测试服务器；`"doiot"` 是度云物联云平台（与 OneNET 同类），主机 `5giot.cn` |
 | 1.0.5 | 2026-11-09 | 对应固件 1.4.4：记录 MQTT 部分发送重试长度修复，说明 UART 30 KiB 接收与 MQTT 16 KiB 发送缓冲分别限制 |
+| 1.1.0 | 2026-11-18 | 对应固件 2.0.0，新增协议版本、MQTT 5.0 属性、事件唤醒与重连节奏，更新整包容量和移除项 |

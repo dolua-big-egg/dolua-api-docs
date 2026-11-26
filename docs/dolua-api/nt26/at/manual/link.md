@@ -58,7 +58,7 @@ APN 写入默认数据承载 **CID=1**，掉电保留。`SIMCFG` 的 `sim.*` 是
 | `AT+RNDIS` | `=?` | 无参 | `<0\|1>` | USB 网卡**本次**开关 |
 | `AT+RNDISSAVE` | `=?` | 无参 | `<0\|1>` | 本次并写入 NVM |
 
-没有「执行命令」形态的空 `AT+APN=`。`AT+FACTORY` 的 APN 恢复见 [sys.md](sys.md#13-atfactory)；本篇用 `AT+APN="factory"`。
+没有「执行命令」形态的空 `AT+APN=`。`AT+FACTORY` 的 APN 恢复见 [sys.md](sys.md#12-atfactory)；本篇用 `AT+APN="factory"`。
 
 ---
 
@@ -234,7 +234,7 @@ OK
 
 ## 5. AT+LP {#5-atlp}
 
-设置 / 查询低功耗模式。模式是**字符串**，不是数字（数字入口是 [AT+PMU](sys.md#9-atpmu)）。
+设置 / 查询低功耗模式。模式是**字符串**，不是数字（数字入口是 [AT+PMU](sys.md#8-atpmu)）。
 
 | 字符串 | 含义 |
 | --- | --- |

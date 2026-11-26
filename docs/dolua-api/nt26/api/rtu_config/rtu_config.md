@@ -1,6 +1,6 @@
 # rtu_config
 
-**文档版本** `1.3.0`
+**文档版本** `1.4.0`
 
 这不是 `require("…")` 模块。它是模组开机时解析的 **声明式配置文件** `rtu_config.cfg`：只改文件里写到的段和 key，没写到的字段保持机内当前值。Lua 的 [`rtu`](../module/rtu.md)、[`uart`](../peripherals/uart.md)、[`sms`](../module/sms.md)、[`lbs`](../network/lbs.md) 等运行时模块 **读的是这份文件落盘后的业务配置**，不是另起一套通道。
 
@@ -425,19 +425,15 @@ N = 1..4。主题槽见第 11 节，不要写在本段。
 | `auth2` | 字符串 | 最长 127 | 见下表 |
 | `auth3` | 字符串 | 最长 127 | 见下表 |
 | `auth4` | 字符串 | 最长 127 | 仅玄武（`platform=2`）参与 ClientId |
-| `keepalive_interval` | 整数 秒 | 0～4294967295 | MQTT keepalive |
-| `clean_session` | 布尔 | 0/1 | 清会话 |
+| `protocol_version` | 整数 | 3、4 或 5 | 分别对应 MQTT 3.1、3.1.1、5.0，默认 4 |
+| `keepalive_interval` | 整数 秒 | 0～4294967295 | 0 使用默认 60 s，运行时限制为 10～65535 s |
+| `clean_session` | 布尔 | 0/1 | MQTT 5.0 中，1 使用 Clean Start 且会话过期为 0，0 请求继续会话。OneNET 使用清会话 |
 | `connect_timeout_ms` | 整数 | 0～4294967295 | 连接超时 |
 | `command_timeout_ms` | 整数 | 同上 | 命令超时 |
-| `reconnect_interval_ms` | 整数 | 同上 | 重连间隔 |
-| `send_buffer_size` | 整数 | 同上 | 发缓冲 |
-| `recv_buffer_size` | 整数 | 同上 | 收缓冲 |
-| `callback_queue_mem_max` | 整数 | 同上 | 回调队列内存上限 |
-| `poll_interval_ms` | 整数 | 同上 | 轮询间隔（运行时另有 20～10000 的常用窗） |
-| `yield_timeout_normal_ms` | 整数 | 同上 | 正常模式 yield |
-| `yield_timeout_low_power_ms` | 整数 | 同上 | 低功耗 yield |
-| `yield_timeout_ultra_low_power_ms` | 整数 | 同上 | 超低功耗 yield |
-| `yield_timeout_psm_plus_ms` | 整数 | 同上 | PSM+ yield |
+| `send_buffer_size` | 整数 字节 | 0～4294967295 | 默认 8192，运行时有效范围 2048～32768 |
+| `recv_buffer_size` | 整数 字节 | 0～4294967295 | 默认 8192，运行时有效范围 2048～32768 |
+| `callback_queue_mem_max` | 整数 字节 | 0～4294967295 | 0 使用默认 30720，运行时限制为 4096～262144 |
+| `poll_interval_ms` | 整数 ms | 20～500 | 快速阶段建连失败后的等待时间，默认 200 ms |
 | `will_enable` | 布尔 | 0/1 | 是否带遗嘱 |
 | `will_topic` | 字符串 | 最长 127 | 遗嘱主题 |
 | `will_message` | 字符串 | 最长 255 | 遗嘱消息 |
@@ -445,6 +441,20 @@ N = 1..4。主题槽见第 11 节，不要写在本段。
 | `will_retain` | 布尔 | 0/1 | 遗嘱 retain |
 | `ssl_id` | 整数 | 0～255 | 引用 `[ssl.K]`；`0` 表示不引用组 |
 | `ssl_level` | 整数 | 0～3 | `0` 关 TLS；`1` 不校验；`2` 校验服务端；`3` 双向 |
+
+固件 2.0.0 中，持续建连失败满 5 秒后，后续失败每次固定等 500 ms 再试。已连接时由 Socket、发送请求和心跳事件唤醒。四项 `yield_timeout_*_ms` 和 `reconnect_interval_ms` 已在 2.0.0 中移除，请注释或删除旧项。
+
+以下片段可并入支持 MQTT 5.0 的通道配置，用于收发约 30 KiB 的正文。发送和接收的缓冲大小都按整包计算，需为主题和报文头留空间。接收还受回调队列的可用预算限制。保存配置文件后重启设备。
+
+~~~ini
+[mqtt.1]
+protocol_version=5
+send_buffer_size=32768
+recv_buffer_size=32768
+callback_queue_mem_max=49152
+~~~
+
+MQTT 5.0 会把模块的下行包长和接收窗口上限告知 broker。若 broker 限制单包大小，上行整包也必须符合该限制。独立 Lua 客户端使用自己的配置，参见 [Lua MQTT](../network/mqtt.md#协议版本)。
 
 ### 10.2 `platform` × `auth*`（联合）
 
@@ -1146,3 +1156,4 @@ log_route=uart1
 | 1.2.1 | 2026-11-09 | 对应固件 1.4.4：UART 单包上限改为 30720，联合预算为不超过 61440，允许两包 30 KiB |
 | 1.2.2 | 2026-11-09 | 对应固件 1.4.4：sim_hot 可经 AT+SIMCFG 的 sim.hot / sim_hot 读写，补充 AT 重启生效及开机配置覆盖规则 |
 | 1.3.0 | 2026-11-12 | 当前 SDK 的 HTTP 配置增加 keep_alive 与 idle_timeout_s；补充 AT 对应字段及旧配置迁移行为 |
+| 1.4.0 | 2026-11-18 | 同步固件 2.0.0 的 MQTT 版本、事件唤醒、重连节奏和缓冲范围 |

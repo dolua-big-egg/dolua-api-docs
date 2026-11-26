@@ -237,7 +237,7 @@ AT+LBSCFG="<key>",<value>
 | `tmr_rpt_route` | 文本 | 最长 127；空或合法 [路由串](route.md) | 例如 `6[1]`。非空且路由非法则失败 |
 | `reset` | 整数 | **必须是 1** | 整份回到出厂并落盘 |
 
-`tmr_rpt_type=2` 且要展开占位符：还要 [`map.all`](sys.md#11-atdevicecfg) 与 `map.lbs_timer` 为 1。
+`tmr_rpt_type=2` 且要展开占位符：还要 [`map.all`](sys.md#10-atdevicecfg) 与 `map.lbs_timer` 为 1。
 
 设置成功：数字/文本 key 回显写入后的值。`tmr_rpt_data` 写成功后回的是 **`"tmr_rpt_data_len",<len>`**（不再打原文）。`reset` 成功：
 

@@ -1,6 +1,6 @@
 # rtu
 
-**文档版本** `1.1.5`
+**文档版本** `1.1.6`
 
 **固件版本** `1.4.3` 起，通道下行的 Lua 回调修复超过 8192 字节时正文被截断的问题，改为每片最多 16384 字节顺序回调，详见 [第 9 节](#9-通道回调)。
 
@@ -206,7 +206,7 @@ rtu.write(route, data)
 | `route` | 是 | 路由串；空串表示不选任何出口（仍算解析成功） |
 | `data` | 是 | string，允许空 |
 
-解析成功：`true`。不保证对端已收到。非法 `route` **抛** `rtu.write: invalid route_str`。缺参/类型不对也抛。
+解析成功返回 `true`。路由到 MQTT 且载荷超限时返回 `false, "packet too large"`。非法 `route` **抛** `rtu.write: invalid route_str`。缺参/类型不对也抛。
 
 ```lua
 rtu.write("1", "hello")
@@ -231,7 +231,7 @@ rtu.update_write(uart_id, data)
 | `uart_id` | 是 | `1..3` |
 | `data` | 是 | 长度必须 `> 0` |
 
-成功：`true`。不检查 `pass_up`。越界或空数据抛 `uart_id must be in [1..3]` / `data len must be > 0`。
+成功返回 `true`。路由到 MQTT 且载荷超限时返回 `false, "packet too large"`。不检查 `pass_up`。越界或空数据抛 `uart_id must be in [1..3]` / `data len must be > 0`。
 
 ---
 
@@ -250,7 +250,7 @@ rtu.down_write(channel_id, data)
 | `channel_id` | 是 | `1..4` |
 | `data` | 是 | 长度必须 `> 0` |
 
-成功：`true`。不检查 `pass_down`。越界或空数据抛错。
+成功返回 `true`。路由到 MQTT 且载荷超限时返回 `false, "packet too large"`。不检查 `pass_down`。越界或空数据抛错。
 
 ---
 
@@ -358,7 +358,7 @@ rtu.socket_async(id, data)
 
 ### 6.11 `rtu.mqtt_sync(id, topic, data, qos, retain)` {#6-11-mqtt-sync}
 
-在通道 `id` 上同步 PUBLISH。该通道必须是 MQTT 任务。
+在通道 `id` 上同步 PUBLISH。该通道必须是 MQTT 任务。固件 2.0.0 中，通道在建连时读取 `protocol_version`，取值 3、4、5 分别对应 MQTT 3.1、3.1.1、5.0，默认 4。通过 AT 或配置文件改写后，重启设备使其生效。参见 [RTU MQTT 配置](../rtu_config/rtu_config.md#10-mqttn)。
 
 **调用模式**
 
@@ -375,7 +375,7 @@ rtu.mqtt_sync(id, topic, nil, qos, retain)
 | `qos` | 是 | 整数 `0..2` |
 | `retain` | 是 | 整数 `0` 或 `1`，不是 boolean |
 
-`qos` / `retain` **没有默认值**，必须传。返回 `0` 成功，负值为失败。不要在短回调里调用。没有 Lua 侧 `auto_sub`：CONNECT 后的自动订阅由传统 RTU 自己维护。
+`qos` / `retain` **没有默认值**，必须传。QoS 0 发送成功后返回 `0`，QoS 1/2 完成协议确认后返回 `0`，失败返回负值。不要在短回调里调用。没有 Lua 侧 `auto_sub`：CONNECT 后的自动订阅由传统 RTU 自己维护。
 
 ---
 
@@ -390,7 +390,7 @@ rtu.mqtt_async(id, topic, data, qos, retain)
 rtu.mqtt_async(id, topic, nil, qos, retain)
 ```
 
-返回整数，`0` 成功。适合回调里回包。
+返回 `0` 表示已进入发送队列，适合在回调里回包。通道断开时清空还在等待发送的消息。
 
 ---
 
@@ -665,3 +665,4 @@ end
 | 1.1.3 | 2026-09-07 | 第 8 节路由串改以 AT [route.md](../../at/route.md) 为完整对照 |
 | 1.1.4 | 2026-09-19 | AT 路由串链接改到 `at/manual/route.md` |
 | 1.1.5 | 2026-11-09 | 对应固件 1.4.3。补充 Lua 通道下行回调从 8192 字节截断改为 16 KiB 顺序分片，以及长度、偏移和结束字段 |
+| 1.1.6 | 2026-11-18 | 补充固件 2.0.0 的 MQTT 协议选择和发布返回值 |

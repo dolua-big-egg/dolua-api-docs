@@ -1,6 +1,6 @@
 #  系统（日志 / 文件系统 / 诊断 / 整机配置 / 恢复出厂）
 
-**文档版本** `1.0.1`
+**文档版本** `1.1.0`
 
 日志输出口、文件系统容量与根目录列表、堆与线程诊断、立刻改睡眠档、真随机数、整机 KV、云配置编号、恢复出厂、远程调试 MQTT。行格式见 [convention.md](convention.md)。
 
@@ -13,19 +13,18 @@
 - [1. 本篇差异](#1-本篇差异)
 - [2. 指令一览](#2-指令一览)
 - [3. AT+LOG](#3-atlog)
-- [4. AT+PLOG](#4-atplog)
-- [5. AT+FSINFO](#5-atfsinfo)
-- [6. AT+FSLIST](#6-atfslist)
-- [7. AT+HEAPINFO](#7-atheapinfo)
-- [8. AT+THREAD](#8-atthread)
-- [9. AT+PMU](#9-atpmu)
-- [10. AT+TRNG](#10-attrng)
-- [11. AT+DEVICECFG](#11-atdevicecfg)
-- [12. AT+CFGID](#12-atcfgid)
-- [13. AT+FACTORY](#13-atfactory)
-- [14. AT+ONLINEDBG](#14-atonlinedbg)
-- [15. 错误一览](#15-错误一览)
-- [16. 联调顺序](#16-联调顺序)
+- [4. AT+FSINFO](#4-atfsinfo)
+- [5. AT+FSLIST](#5-atfslist)
+- [6. AT+HEAPINFO](#6-atheapinfo)
+- [7. AT+THREAD](#7-atthread)
+- [8. AT+PMU](#8-atpmu)
+- [9. AT+TRNG](#9-attrng)
+- [10. AT+DEVICECFG](#10-atdevicecfg)
+- [11. AT+CFGID](#11-atcfgid)
+- [12. AT+FACTORY](#12-atfactory)
+- [13. AT+ONLINEDBG](#13-atonlinedbg)
+- [14. 错误一览](#14-错误一览)
+- [15. 联调顺序](#15-联调顺序)
 - [修订记录](#修订记录)
 
 ---
@@ -34,13 +33,13 @@
 
 | 项 | 约定 |
 | --- | --- |
-| LOG / PLOG | 失败是 `+LOG: 0` / `+PLOG: 0` 再 `ERROR`，**不是** CME，也不是 `"error reason"` |
+| LOG | 失败是 `+LOG: 0` 再 `ERROR`，**不是** CME，也不是 `"error reason"` |
 | FSINFO / FSLIST / TRNG | 失败 `+CME ERROR`。`FSINFO` / `FSLIST` **没有**测试命令 |
 | HEAPINFO / THREAD | 查询总会 `OK`。线程细节打到系统日志，AT 只报 `DUMP DONE` |
 | PMU | **只有设置和测试**，无 `AT+PMU?`。参数错时引擎回 `ERROR`（无 `+PMU`） |
 | DEVICECFG | 多数短 reason；`mrst.*` 分钟越界 CME **141**，cron 非法 **142** |
-| FACTORY | `AT+FACTORY`（无参）就是**全量恢复**，不是查询。没有 `AT+FACTORY?` |
-| 无参查询 | `LOG` / `PLOG` / `FSINFO` / `FSLIST` / `HEAPINFO` / `THREAD` / `CFGID` / `ONLINEDBG`：`AT+XXX` 与 `AT+XXX?` 等价 |
+| FACTORY | 固件 **2.0.0** 起只做全量恢复。`AT+FACTORY`（无参）就是全量恢复，不是查询。没有 `AT+FACTORY?`，也不再支持 `AT+FACTORY="key"` 局部小清 |
+| 无参查询 | `LOG` / `FSINFO` / `FSLIST` / `HEAPINFO` / `THREAD` / `CFGID` / `ONLINEDBG`：`AT+XXX` 与 `AT+XXX?` 等价 |
 
 ---
 
@@ -49,7 +48,6 @@
 | 指令 | 测试 | 查询 | 设置 | 作用 |
 | --- | --- | --- | --- | --- |
 | `AT+LOG` | `=?` | 无参 | `<0～4>` | 系统日志输出口（与 `[log] output` 同一份） |
-| `AT+PLOG` | `=?` | 无参 | `<0\|1>[,password]` | 私密日志。开必须带密码 |
 | `AT+FSINFO` | 无 | 无参 | 无 | LittleFS 容量 |
 | `AT+FSLIST` | 无 | 无参 | 无 | 根目录普通文件 |
 | `AT+HEAPINFO` | 无 | 无参 | 无 | 堆占用（KB） |
@@ -58,7 +56,7 @@
 | `AT+TRNG` | `=?` | 无 | `<1～256>` | 真随机 HEX |
 | `AT+DEVICECFG` | `=?` | `?` 全量；`"<key>"` 单项 | `"<key>",<TAILRAW>` | 整机 KV（含 `mrst.cron`） |
 | `AT+CFGID` | `=?` | 无参 | `<id>` | `[task] config_id` |
-| `AT+FACTORY` | `=?` | 无参=**全量恢复** | `1` 或 `"<key>"` | 全量或按模块恢复 |
+| `AT+FACTORY` | `=?` | 无参=**全量恢复** | `1` | 固件 2.0.0 起只全量恢复，并删除 `/rtu_config.cfg` |
 | `AT+ONLINEDBG` | `=?` | 无参 | `<0\|1>,"<id>"` | `[dbg]` 远程调试 MQTT |
 
 ---
@@ -115,58 +113,7 @@ ERROR
 
 ---
 
-## 4. AT+PLOG {#4-atplog}
-
-私密日志开关。与 `[log] private` / `password` 同一套：打开必须带密码；只写密码、不改 `private` 在配置文件里是空操作，本指令打开时密码是第二参。
-
-### 4.1 测试
-
-```lua
-AT+PLOG=?
-```
-
-```lua
-+PLOG: enable(0/1),password(need when enable=1)
-
-OK
-```
-
-### 4.2 查询
-
-```lua
-AT+PLOG
-+PLOG: 0
-
-OK
-```
-
-只回 0/1，**不回密码**。
-
-### 4.3 设置
-
-打开必须带字符串密码：
-
-```lua
-AT+PLOG=1,"secret"
-+PLOG: 1
-
-OK
-```
-
-关闭：第二参可省略。
-
-```lua
-AT+PLOG=0
-+PLOG: 0
-
-OK
-```
-
-`enable` 不是 0/1、打开时没密码、底层拒绝：`+PLOG: 0` + `ERROR`。
-
----
-
-## 5. AT+FSINFO {#5-atfsinfo}
+## 4. AT+FSINFO {#4-atfsinfo}
 
 查用户文件系统容量。无测试命令。
 
@@ -186,7 +133,7 @@ OK
 
 ---
 
-## 6. AT+FSLIST {#6-atfslist}
+## 5. AT+FSLIST {#5-atfslist}
 
 只列**根目录一层普通文件**（不含子目录）。最多 **2000** 条，超出 `truncated=1`。无测试命令。
 
@@ -206,7 +153,7 @@ OK
 
 ---
 
-## 7. AT+HEAPINFO {#7-atheapinfo}
+## 6. AT+HEAPINFO {#6-atheapinfo}
 
 查堆。无测试命令。单位 KB。无失败分支，总是 `OK`。
 
@@ -229,7 +176,7 @@ OK
 
 ---
 
-## 8. AT+THREAD {#8-atthread}
+## 7. AT+THREAD {#7-atthread}
 
 把当前线程名、状态、栈用量打到**系统日志**（要 `AT+LOG` 指到能看的口）。AT 口只报结束。
 
@@ -247,7 +194,7 @@ OK
 
 ---
 
-## 9. AT+PMU {#9-atpmu}
+## 8. AT+PMU {#8-atpmu}
 
 **立刻**改睡眠档，数字 0～3。与 `AT+LP` 的字符串是同一套档位：
 
@@ -260,7 +207,7 @@ OK
 
 `LP` 走网络管理切模式；本指令立刻改睡眠深度。日常产品用 `LP` 即可。
 
-### 9.1 测试
+### 8.1 测试
 
 ```lua
 AT+PMU=?
@@ -272,7 +219,7 @@ AT+PMU=?
 OK
 ```
 
-### 9.2 设置
+### 8.2 设置
 
 ```lua
 AT+PMU=1
@@ -285,11 +232,11 @@ OK
 
 ---
 
-## 10. AT+TRNG {#10-attrng}
+## 9. AT+TRNG {#9-attrng}
 
 生成 1～256 字节真随机数，大写 HEX 字符串（无空格）。无查询。
 
-### 10.1 测试
+### 9.1 测试
 
 ```lua
 AT+TRNG=?
@@ -301,7 +248,7 @@ AT+TRNG=?
 OK
 ```
 
-### 10.2 设置
+### 9.2 设置
 
 ```lua
 AT+TRNG=8
@@ -317,7 +264,7 @@ OK
 
 ---
 
-## 11. AT+DEVICECFG {#11-atdevicecfg}
+## 10. AT+DEVICECFG {#10-atdevicecfg}
 
 按 **key** 读写整机项。第二参是 **TAILRAW**（省略则查询）。`AT+DEVICECFG?` 打全部分组。
 
@@ -325,7 +272,7 @@ OK
 
 `uart.u2_en` / `uart.u3_en` / `netled.*` / `net_led.sleep_keep`：**重启后生效**。`rtu.down` / `rtu.up` 改的是运行时闸；`rtu.down_cfg` / `rtu.up_cfg` 才落盘。
 
-### 11.1 测试
+### 10.1 测试
 
 ```lua
 AT+DEVICECFG=?
@@ -340,7 +287,7 @@ query all: AT+DEVICECFG?
 clear cron: AT+DEVICECFG="mrst.cron",""
 ```
 
-### 11.2 查询全部
+### 10.2 查询全部
 
 ```lua
 AT+DEVICECFG?
@@ -348,7 +295,7 @@ AT+DEVICECFG?
 
 或 `AT+DEVICECFG`。先分组标题，再 `+DEVICECFG: "<key>",<value>`。`mfg.reset` 全量里显示 `"write-only"`。`mfg.ati` / `mfg.boot_msg` / `mrst.cron` 的 value 带引号。任一组读失败 → `"error read"`。缓冲不够 → `overflow`。申请失败 → `malloc`。
 
-### 11.3 查询 / 设置单项
+### 10.3 查询 / 设置单项
 
 ```lua
 AT+DEVICECFG="netled.en"
@@ -359,7 +306,7 @@ OK
 
 `mfg.ati` / `mfg.boot_msg` 查询：先打 `"key",<len>`，再跟原始字节，再 `OK`。`mrst.cron` 查询：先打长度，再单独一行带引号的表达式。
 
-### 11.4 key 一览（按源码，不要用别名）
+### 10.4 key 一览（按源码，不要用别名）
 
 #### [MFG]
 
@@ -440,7 +387,7 @@ OK
 
 `map.all=0` 时各分项不会展开。LBS 定时自定义文本要 `map.all` 与 `map.lbs_timer` 都为 1。
 
-### 11.5 示例
+### 10.5 示例
 
 ```lua
 AT+DEVICECFG="mrst.reg",30
@@ -471,7 +418,7 @@ AT+DEVICECFG="map.all",1
 OK
 ```
 
-### 11.6 失败
+### 10.6 失败
 
 短 reason：`param`、`key`、`read`、`save`、`malloc`、`overflow`、`length`、`key or value`、`mfg.reset needs no value`。
 
@@ -479,11 +426,11 @@ CME：**141**（分钟不是 0 且不是 1～1440）、**142**（cron 非法）�
 
 ---
 
-## 12. AT+CFGID {#12-atcfgid}
+## 11. AT+CFGID {#11-atcfgid}
 
 云端配置编号，与 `[task] config_id`、配置加载器比对用的是同一个数。范围 0～4294967295。
 
-### 12.1 测试
+### 11.1 测试
 
 ```lua
 AT+CFGID=?
@@ -498,7 +445,7 @@ query: AT+CFGID?
 OK
 ```
 
-### 12.2 查询 / 设置
+### 11.2 查询 / 设置
 
 ```lua
 AT+CFGID?
@@ -521,15 +468,17 @@ OK
 
 ---
 
-## 13. AT+FACTORY {#13-atfactory}
+## 12. AT+FACTORY {#12-atfactory}
 
-把业务配置恢复出厂。**全量**会按模块表逐个恢复（APN、MQTT、Socket、HTTP、LBS、日志、监控、脚本、调试等）。
+把业务配置恢复出厂。固件 **2.0.0** 起只支持全量，不再支持 `AT+FACTORY="key"` 这种按模块局部小清。2.0.0 之前的固件仍可用 key（如 `"apn"`、`"mqtt"`、`"lbs"`）只恢复某一项；2.0.0 及以后发这些参数回 `"error param"`。
 
-**`AT+FACTORY`（什么参数都没有）就是全量恢复**，不是查询。不要随手发。没有 `AT+FACTORY?`。
+**`AT+FACTORY`（什么参数都没有）和 `AT+FACTORY=1` 等价**，都是全量恢复，不是查询。不要随手发。没有 `AT+FACTORY?`。
+
+全量会按下面的表逐项恢复。2.0.0 起还会删除本地 [`/rtu_config.cfg`](rtu.md#2-atrtuconfig)，效果与 `AT+RTUCONFIG="delete"` 相同：文件本来就不在也算成功，本次命令不重套运行时，下次开机没有该文件就不会再把旧配置写回去。脚本包仍会清掉，效果与 [AT+SCRIPTDEL](script.md#31-atscriptdel) 相同：已保存的脚本清除，正在跑的 Lua VM 不卸载，重启后才没有用户脚本。
 
 产测管脚/射频指令不在本手册。
 
-### 13.1 测试
+### 12.1 测试
 
 ```lua
 AT+FACTORY=?
@@ -538,15 +487,15 @@ AT+FACTORY=?
 ```lua
 +FACTORY: (param)
 full reset: AT+FACTORY or AT+FACTORY=1
-module reset: AT+FACTORY="key" (e.g. apn, mqtt, sock, http, ...)
+also clears script bundle and /rtu_config.cfg
 help: AT+FACTORY=?
 
 OK
 ```
 
-### 13.2 全量
+### 12.2 全量
 
-下面三种等价，成功都回 `"all"`：
+下面两条等价，成功都回 `"all"`：
 
 ```lua
 AT+FACTORY
@@ -557,29 +506,21 @@ OK
 
 ```lua
 AT+FACTORY=1
-```
-
-失败 → `"error reset"`。
-
-### 13.3 按模块
-
-```lua
-AT+FACTORY="lbs"
-+FACTORY: "lbs"
++FACTORY: "all"
 
 OK
 ```
 
-key 可带或不带引号（`AT+FACTORY=apn` 与 `"apn"` 都行）。`socket` 当作 `sock`。
+任一模块恢复失败 → `"error reset"`。空串 → `empty`。超过 127 字节 → `too_long`。不是 `1` → `param`。
 
-**已登记的 key（按恢复顺序）**
+**全量会恢复的内容（按顺序）**
 
-| key | 恢复什么 |
+| 项 | 恢复什么 |
 | --- | --- |
 | `apn` | 默认 APN（空 APN、无鉴权） |
 | `mqtt` | 四路 MQTT |
 | `dbg` | 远程调试 MQTT（`[dbg]`） |
-| `sock` | 四路 Socket（别名 `socket`） |
+| `sock` | 四路 Socket |
 | `http` | 五路 HTTP |
 | `event_out` | 事件输出口 |
 | `netio` | 通道状态 IO |
@@ -587,7 +528,8 @@ key 可带或不带引号（`AT+FACTORY=apn` 与 `"apn"` 都行）。`socket` �
 | `lp` | 网络管理 / 切卡策略（`SIMCFG` 那套） |
 | `wtg` | 看门狗相关 |
 | `uart` | 三路 UART |
-| `script` | 脚本包存储 |
+| `script` | 脚本包，同 `AT+SCRIPTDEL` |
+| `rtu_config` | 删除 `/rtu_config.cfg`，同 `AT+RTUCONFIG="delete"`（固件 2.0.0 起） |
 | `log` | 日志口与私密开关 |
 | `task` | RTU 任务（含 `CFGID`） |
 | `maping` | 占位符映射开关 |
@@ -598,33 +540,19 @@ key 可带或不带引号（`AT+FACTORY=apn` 与 `"apn"` 都行）。`socket` �
 | `monitor` | `[monitor]` / `mrst.*` |
 | `sms` | 短信通道 |
 
-未知 key → `"error unknown_key"`。空串 → `empty`。超过 127 字节 → `too_long`。剥引号后仍过长 → `key_len`。形态不对 → `param`。该模块恢复失败 → `reset`。
+这些名字只说明全量会清哪些内容。固件 2.0.0 起不能再把它们当作 `AT+FACTORY="key"` 的参数。
 
-### 13.4 示例
-
-```lua
-AT+FACTORY="log"
-+FACTORY: "log"
-
-OK
-
-AT+FACTORY="monitor"
-+FACTORY: "monitor"
-
-OK
-```
-
-全量后建议复位或按产品流程重新加载，正在跑的连接不会全部立刻拆掉。
+全量后建议复位。正在跑的连接和 Lua VM 不会全部立刻拆掉；重启后脚本不再运行，且不会用旧的 `/rtu_config.cfg` 把配置写回去。
 
 ---
 
-## 14. AT+ONLINEDBG {#14-atonlinedbg}
+## 13. AT+ONLINEDBG {#13-atonlinedbg}
 
 独立的调试 MQTT（固定调试服务器，主串口双向透传）。**不是** `[mqtt.N]`。与 [`[dbg]`](../../api/rtu_config/rtu_config.md#28-dbg) 同一份：`enable` + `id`（最长 **20** 字节）。
 
 写的是落盘。链路要等本次开机的调试初始化；本文件若在调试任务之前套用，**本次开机**就能用新值。
 
-### 14.1 测试
+### 13.1 测试
 
 ```lua
 AT+ONLINEDBG=?
@@ -639,7 +567,7 @@ query: AT+ONLINEDBG?
 OK
 ```
 
-### 14.2 查询
+### 13.2 查询
 
 ```lua
 AT+ONLINEDBG?
@@ -650,7 +578,7 @@ OK
 
 读失败 → `"error read"`。
 
-### 14.3 设置
+### 13.3 设置
 
 必须两个参数：数字 + 字符串。
 
@@ -672,9 +600,9 @@ OK
 
 ---
 
-## 15. 错误一览
+## 14. 错误一览
 
-### 15.1 `+CME ERROR`
+### 14.1 `+CME ERROR`
 
 | 码 | 指令 | 含义 |
 | --- | --- | --- |
@@ -684,31 +612,29 @@ OK
 | 141 | DEVICECFG `mrst.*` 分钟 | 不是 0 且不是 1～1440 |
 | 142 | DEVICECFG `mrst.cron` | 表达式非法 |
 
-### 15.2 短 reason / 特殊形态
+### 14.2 短 reason / 特殊形态
 
 | 形态 | 指令 | 含义 |
 | --- | --- | --- |
 | `+LOG: 0` + `ERROR` | LOG | 参数或设置失败 |
-| `+PLOG: 0` + `ERROR` | PLOG | 参数、缺密码或设置失败 |
-| `param` / `key` / `read` / `save` / `malloc` / `overflow` / `length` / `key or value` | DEVICECFG | 见 11.6 |
+| `param` / `key` / `read` / `save` / `malloc` / `overflow` / `length` / `key or value` | DEVICECFG | 见 10.6 |
 | `mfg.reset needs no value` | DEVICECFG | `mfg.reset` 带了第二参 |
 | `param` / `config_id` / `read` / `save` | CFGID | |
-| `param` / `empty` / `too_long` / `key_len` / `unknown_key` / `reset` | FACTORY | |
+| `param` / `empty` / `too_long` / `reset` | FACTORY | 2.0.0 起不再有 `key_len` / `unknown_key` |
 | `param` / `enable` / `id` / `read` / `save` | ONLINEDBG | |
 | 引擎 `ERROR`（无 `+PMU`） | PMU | 参数不是 0～3 |
 
 ---
 
-## 16. 联调顺序
+## 15. 联调顺序
 
 1. 看系统日志：`AT+LOG=2`（或 4 走 USB AT，注意和 AT 抢同一口）。
-2. 要加密日志：`AT+PLOG=1,"<密码>"`。
-3. 空间不够先 `AT+FSINFO` / `AT+FSLIST`。
-4. 卡死或泄漏：`AT+HEAPINFO`、`AT+THREAD`（先把 LOG 指到能抓的口）。
-5. 整机策略：`AT+DEVICECFG?` 对照 `[monitor]` / `[maping]`；改 cron 用 `mrst.cron`。
-6. 云配置编号：`AT+CFGID` 与平台下发的 `AT+CFGID=` 对齐（`[loader]` 定时拉配置）。
-7. 远程调试：`AT+ONLINEDBG=1,"<设备id>"`，重启或等调试任务起来。
-8. 恢复某一类：`AT+FACTORY="lbs"`；全量只在明确要清空时发 `AT+FACTORY=1`。
+2. 空间不够先 `AT+FSINFO` / `AT+FSLIST`。
+3. 卡死或泄漏：`AT+HEAPINFO`、`AT+THREAD`（先把 LOG 指到能抓的口）。
+4. 整机策略：`AT+DEVICECFG?` 对照 `[monitor]` / `[maping]`；改 cron 用 `mrst.cron`。
+5. 云配置编号：`AT+CFGID` 与平台下发的 `AT+CFGID=` 对齐（`[loader]` 定时拉配置）。
+6. 远程调试：`AT+ONLINEDBG=1,"<设备id>"`，重启或等调试任务起来。
+7. 全量清空（业务配置、脚本包、`/rtu_config.cfg`）只在明确要恢复出厂时发 `AT+FACTORY` 或 `AT+FACTORY=1`。固件 2.0.0 起没有按模块局部小清。
 
 ---
 
@@ -716,5 +642,6 @@ OK
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
-| 1.0.0 | 2026-09-05 | 首版：LOG / PLOG / FSINFO / FSLIST / HEAPINFO / THREAD / PMU / TRNG / DEVICECFG 全 key / CFGID / FACTORY 模块表 / ONLINEDBG |
+| 1.0.0 | 2026-09-05 | 首版：LOG / FSINFO / FSLIST / HEAPINFO / THREAD / PMU / TRNG / DEVICECFG 全 key / CFGID / FACTORY 模块表 / ONLINEDBG |
 | 1.0.1 | 2026-09-19 | 相对链接随目录迁到 `at/manual/` |
+| 1.1.0 | 2026-11-19 | 对应固件 2.0.0：`AT+FACTORY` 取消局部小清，全量同时删除 `/rtu_config.cfg` |

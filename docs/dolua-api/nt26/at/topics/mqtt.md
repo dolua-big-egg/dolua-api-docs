@@ -1,6 +1,6 @@
 # MQTT 连接专栏
 
-**文档版本** `1.0.3`
+**文档版本** `1.1.0`
 
 场景专题：用应用 AT 把一路或多路 **普通 MQTT** 连上 broker，再走串口透传或指令主动发布。指令逐条的测试/查询/设置、参数表、错误码见 [MQTT 指令手册](../manual/mqtt.md)、[透传任务](../manual/rtu.md)、[路由串](../manual/route.md)、[SSL](../manual/ssl.md)。本篇不重复那些表格。
 
@@ -41,6 +41,7 @@ AT 口主动发 ──AT+MQTTSYNC / MQTTASYNC / RTUWRITE──► 同一路任�
 | 角色 | 谁来配 | 说明 |
 | --- | --- | --- |
 | broker 主机/端口 | `AT+MQTT` | 顺带 `enable=1`；不立刻断开旧连接 |
+| MQTT 版本 | `AT+MQTTCFG` 的 `protocol_version` | 3 = 3.1，4 = 3.1.1（默认），5 = 5.0 |
 | 平台 / 三元组 | `AT+MQTTPLATFORM` + `AT+MQTTAUTH` | 本篇测试口 `"normal"`。`"doiot"` 是度云物联云平台，不是 `mqtts.doiot.cn`，见 [5giot.md](5giot.md) |
 | 订阅 / 发布槽 | `AT+MQTTSUB` / `AT+MQTTPUB` | 透传和 `RTUWRITE` 走发布槽 |
 | 这一路是不是 MQTT | `AT+DTUTASK=<id>,1,"MQTT"` | 没开任务，光写 `AT+MQTT` 也发不出去 |
@@ -58,6 +59,8 @@ AT 口主动发 ──AT+MQTTSYNC / MQTTASYNC / RTUWRITE──► 同一路任�
 | 测试 / 接入主机 | **`mqtts.doiot.cn`**（通用测试服务器，**不是**云平台） | **`5giot.cn`** | OneNET 文档里的 broker |
 | `MQTTPLATFORM` | **`"normal"`** | **`"doiot"`** | `"onenet"` |
 | 专栏 | 本篇 | [度云物联（玄武）](5giot.md) | 本篇第 9 节只写平台差，不写 OneNET 控制台 |
+
+固件 2.0.0 中，协议版本按通道设置。使用支持 MQTT 5.0 的 broker 时可执行 `AT+MQTTCFG=1,"protocol_version",5`，写好后重启设备。下文测试流程沿用默认 3.1.1。
 
 主机写 `mqtts.doiot.cn` 却把平台写成 `"doiot"`，或主机写 `5giot.cn` 却用账号 `doiot` / 密码 `web`，都会连不上。
 
@@ -404,7 +407,7 @@ AT+MQTTPUB=1?
 
 ### 6.3 分包与队列
 
-串口按 [AT+UARTQUE](../manual/uart.md) 切包后入 MQTT 异步队列。公开演示口径：每路大约 **48 KB**，溢出丢弃；与 Socket 异步队列分开。
+UART 切包后交给每路 MQTT 异步队列，队列内存预算为 40 KiB，包含队列记录、主题和载荷。入队成功后由工作线程发送，超出预算时入队失败。透传载荷超过 `send_buffer_size`（默认 8192 字节，最大 32768 字节）或 broker 的单条报文上限时，按顺序拆成多条 PUBLISH。各段保留原主题、QoS 和 Retain。参见 [UARTQUE](../manual/uart.md#4-atuartque) 和 [MQTTASYNC](../manual/mqtt.md#11-atmqttasync)。
 
 ---
 
@@ -550,7 +553,9 @@ OK
 | 现象 | 先查 |
 | --- | --- |
 | `"error send"` / `"error enqueue"` | `DTUTASK` 是否 MQTT、是否已复位生效、是否已 CONNECT；`rsp=0` 时失败也静默 |
-| 改了 broker 仍连旧地址 | 写配置不拆旧连接 |
+| 改了 broker 或协议版本后没有变化 | 查询 `AT+MQTTCFG=<id>?` 确认已保存，然后重启设备 |
+| broker 拒绝 CONNECT | 核对 `protocol_version` 与该端口支持的协议版本，同时检查平台和登录信息 |
+| 大包异步入队后未送达 | 核对发送缓冲与 broker 的包长限制。需要知道本次发送结果时使用 `MQTTSYNC` 且 `rsp=1` |
 | 透传有串口数据但 broker 没有 | 发布槽主题是否为空；`DTUPSUP` 子通道是否指向有主题的槽 |
 | 订阅能在其它客户端看到，MCU 没有 | `MQTTSUB` 是否写入并已重连；`DTUPSDN` 是否指向接线 UART |
 | `1[9]` 配不上 | 路由串最多槽 8；槽 9、10 用 `MQTTSYNC` |
@@ -558,6 +563,8 @@ OK
 | 把测试账号 `doiot` / `web` 拿到 `5giot.cn` | 度云物联要产品四元组，不是这组测试账 |
 | TLS 失败 | `ssl_id` 1～3、证书组、`ssl_level`，改完要重连；演示口 1883 保持 `ssl_level=0` |
 | AT 口不再认指令 | `RTUPSD` 后需 `RTULOCK` |
+
+已连接时 MQTT 按 Socket、发送请求和心跳事件唤醒。持续建连失败时，前 5 秒按 `poll_interval_ms` 重试（默认 200 ms），随后固定等 500 ms 再试。四项 Yield 配置和 `reconnect_interval_ms` 已在 2.0.0 中移除。
 
 错误短 reason 全表见 [mqtt.md 第 14 节](../manual/mqtt.md#14-错误一览)。
 
@@ -586,3 +593,4 @@ OK
 | 1.0.1 | 2026-09-19 | 演示口统一 `mqtts.doiot.cn:1883`、平台 `normal`、ClientId `"<#IMEI>"`、账号 `doiot` / 密码 `web`；标明 `"doiot"` 平台仅玄武 |
 | 1.0.2 | 2026-09-20 | `"doiot"` 的 auth 表改为产品编号 / 认证账号 / 密码 / 用户 ID；链到 [度云物联专栏](5giot.md) |
 | 1.0.3 | 2026-09-20 | 标明 `mqtts.doiot.cn` 是通用 MQTT 测试服务器、不是度云物联；与 OneNET 同类的云平台对照表 |
+| 1.1.0 | 2026-11-18 | 对应固件 2.0.0，补充协议选择、重连节奏和大包排查 |

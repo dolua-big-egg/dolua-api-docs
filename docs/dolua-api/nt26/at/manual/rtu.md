@@ -146,7 +146,7 @@ AT+DTUPSDN=<id1-4>,"<路由>"
 AT+RTUWRITE="<路由>",<TAILRAW>
 ```
 
-第一个逗号之后是**原始字节**（不是 hex 解码）。成功 `OK`。`RTUWRITEQ` 成功**完全静默**（方便透传）。路由串见 [route.md](route.md)。路由非法 / 发送失败短 reason。
+第一个逗号之后是**原始字节**（不是 hex 解码）。成功 `OK`。`RTUWRITEQ` 成功**完全静默**（方便透传）。路由串见 [route.md](route.md)。路由到 MQTT 时，`RTUWRITE` 超限返回 `packet_too_large`。`RTUWRITEQ` 按单条上限拆包，发布阶段保持静默。
 
 ---
 

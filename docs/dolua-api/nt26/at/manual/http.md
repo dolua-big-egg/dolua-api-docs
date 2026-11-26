@@ -578,10 +578,12 @@ AT+HTTPFREE=<mode>,<method>,<url>[,<path>[,<header>[,<payload>]]]
 | --- | --- | --- | --- |
 | `<mode>` | 字符串 | `sync` / `async`，可追加 `:max_recv_bps` | 如 `async:8192`，响应正文平均接收限速为 8192 字节/秒；0 或省略不限速 |
 | `<method>` | 整数 | **1～5** | 没有 `0` NONE |
-| `<url>` | 字符串 | 1～511，非空 | |
-| `<path>` | 字符串 | 0～511 | `""` 表示不用 |
-| `<header>` | 字符串 | 0～511 | `""` 表示不用 |
+| `<url>` | 字符串 | 1～4096 字节 | HTTP/HTTPS URL |
+| `<path>` | 字符串 | 0～4096 字节 | 追加到 URL，`""` 表示不用 |
+| `<header>` | 字符串 | 0～6144 字节 | 一条 `Key: Value`，`""` 表示不用 |
 | `<payload>` | TAILRAW | 可省略 | 仅 POST/PUT 会发送；其它方法有体也**忽略**，不报错 |
+
+占位符展开及拼接后，最终路径和查询串合计最多 4096 字节，包含开头的 `/`。响应头块最多 4096 字节，包含状态行和末尾空行。走 UART 时，`UARTQUE` 的单包大小需要覆盖完整 AT 行，包括引号、参数分隔符和行尾。
 
 **应答（参数合法后，含请求失败）**
 
@@ -626,7 +628,7 @@ AT+HTTPFREE="chunk[:max_recv_bps]",<method>,"<url>"[,"<path>"[,"<header>"[,<tota
 | 参数 | 范围与含义 |
 | --- | --- |
 | `method` | 仅 `2` POST 或 `3` PUT |
-| `url` / `path` / `header` | 延续 FREE 的位置和规则，各最多 511 字节；`path`、`header` 不用时写 `""` |
+| `url` / `path` / `header` | 沿用普通自由请求规则，分别最多 4096 / 4096 / 6144 字节，`path`、`header` 不用时写 `""` |
 | `header` | 可附加一对 `Key: Value`，如 `Content-Type: application/octet-stream`；省略时使用默认正文类型 |
 | `total_bytes` | 省略或 0：未知长度，使用结束序列；1～2147483647：定长，收满后自动结束。按解码后的上传正文计数 |
 | `input_timeout_ms` | 输入空闲超时，默认 30000 ms；范围 100～3600000 ms。定长未收满、未知长度未结束且持续无输入时失败 |
@@ -726,7 +728,7 @@ AT+HTTPUPLOAD=<method>,"<url>"[,<total_bytes>[,"<header>"[,<input_timeout_ms>]]]
 AT+HTTPUPLOAD=?
 ~~~
 
-此入口无 `path`、接收限速参数，其余输入、结束序列、响应状态行/头/正文及错误处理与 [7.4](#7-4-chunk-upload) 相同。结果前缀为 `+HTTPUPLOAD`，使用同样的五字段格式：
+此入口无 `path`、接收限速参数。`url` 最多 1024 字节，`header` 最多 4096 字节。其余输入、结束序列、响应状态行/头/正文及错误处理与 [7.4](#7-4-chunk-upload) 相同。结果前缀为 `+HTTPUPLOAD`，使用同样的五字段格式：
 
 ~~~text
 +HTTPUPLOAD: <status>,<error_code>,"<error_msg>",<sent_bytes>,<response_bytes>
@@ -876,8 +878,8 @@ AT+HTTPSESS=<sid>,"close"
 | `idle_timeout` | 默认 60 秒，范围 1～3600；上次完整事务结束后计时 |
 | `mode` | `sync` / `async` / `chunk`，可带 `:max_recv_bps`；仍为阻塞执行 |
 | `method` | 1 GET、2 POST、3 PUT、4 DELETE、5 HEAD |
-| `path` | 必须以 `/` 开头；不能在这里改主机 |
-| `header` | 沿用 HTTPFREE 的 `Key: Value` 格式，可用空字符串跳过 |
+| `path` | 以 `/` 开头，含查询串最多 2560 字节 |
+| `header` | 一条 `Key: Value`，最多 4096 字节，可用空字符串跳过 |
 
 - `tls_mode` 和 `ssl_id` 的默认值均为 1。
 - `idle_timeout` 默认 60，范围 1～3600 秒。自由会话请求收发超时为 30 秒。

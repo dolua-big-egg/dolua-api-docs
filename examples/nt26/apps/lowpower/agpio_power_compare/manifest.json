@@ -1,0 +1,20 @@
+{
+  "id": "agpio_power_compare",
+  "name": "AGPIO 休眠供电功耗对比",
+  "version": "1.0.0",
+  "category": "apps",
+  "hw": "低",
+  "tags": ["lp", "gpio", "power"],
+  "entry": "main.lua",
+  "compatibility": {"modules": null, "chips": null, "boards": null, "sdk": "需 lp.io_hold / lp.agpio_sleep_power"},
+  "requires": {
+    "libs": ["log", "lp", "rt"],
+    "pins": [],
+    "peripherals": [],
+    "controllers": [],
+    "extras": [],
+    "network": false
+  },
+  "readme": "README.md",
+  "description": "在 MODE_LOW_POWER_2 下，对比自动 IO 保持、取消保持、AGPIO 休眠断电三组稳定电流。每组两分钟，窗口内无周期日志，完成后恢复原策略。"
+}

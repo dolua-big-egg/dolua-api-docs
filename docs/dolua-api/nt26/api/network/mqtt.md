@@ -1,12 +1,12 @@
 # mqtt
 
-**文档版本** `2.1.1`
+**文档版本** `2.2.1`
 
 **固件版本** `1.4.3` 起修复 Lua 接收正文超过 8192 字节时被截断的问题，单次回调上限提高到 16384 字节，并增加顺序分片和重组字段。详见 [11.1 接收分片](#11-1-receive-chunks)。
 
-**固件版本 1.4.4** 修复底层部分发送后继续发送时仍使用原始整包长度的问题，改为只发送剩余字节，避免越界读取和报文异常；底层返回零字节或非法长度时按发送失败处理。此修复同时适用于 Lua、AT 和通道透传发布，发送缓冲上限仍为 16384 字节，包含主题和 MQTT 报文头。
+**适用固件** `2.0.0`。MQTT 单条发布载荷上限最大 32 KiB，下行还受回调队列预算限制。详见 [接收分片](#11-1-receive-chunks)。
 
-全托管 MQTT 3.1.1 客户端。协议能力、心跳、重发边界和云平台适配见 [概述](#概述)。`create` 建实例并拉起工作线程；`open` 只把目标设成「要连上」。之后连 broker、断线重连、收报文都由内部自动跑，消息和状态用回调回来。全系统最多 4 路。
+全托管 MQTT 客户端，支持 3.1、3.1.1 和 5.0。协议能力、心跳、重发边界和云平台适配见 [概述](#概述)。`create` 建实例并拉起工作线程；`open` 只把目标设成「要连上」。之后连 broker、断线重连、收报文都由内部自动跑，消息和状态用回调回来。全系统最多 4 路。
 
 ```lua
 local mqtt = require("mqtt")
@@ -58,6 +58,7 @@ local mqtt = require("mqtt")
   - [11.1 接收分片（固件 1.4.3）](#11-1-receive-chunks)
 - [12. OneNET 平台](#12-onenet-平台)
 - [13. 错误与返回约定](#13-错误与返回约定)
+  - [13.2 error code / mqtt error code（`ev.code`）](#132-回调-evevent--error-时的-evcode)
 - [14. 资源上限与生命周期](#14-资源上限与生命周期)
 - [15. 选型对照](#15-选型对照)
 - [16. 完整示例](#16-完整示例)
@@ -91,15 +92,26 @@ MQTT 是跑在 TCP 上的发布/订阅协议。设备不互相直连，只和一
 
 ### 协议版本
 
-CONNECT 里的协议级别固定为 **4**，即 **MQTT 3.1.1**。没有版本参数，也不能改成 3.1 或 5.0。
+在 `mqtt.create(cb, cfg)` 或 `obj:update(cfg)` 的配置表中填写 `protocol_version`，在下一次 CONNECT 时使用。
 
-| 版本 | 协议级别 | 本模块 |
-| --- | --- | --- |
-| MQTT 3.1 | 3 | 不发送 |
-| MQTT 3.1.1 | 4 | 唯一使用的版本 |
-| MQTT 5.0 | 5 | 不发送，也不解析 5.0 属性 |
+| 版本 | `protocol_version` |
+| --- | --- |
+| MQTT 3.1 | 3 |
+| MQTT 3.1.1 | 4（默认） |
+| MQTT 5.0 | 5 |
 
-broker 拒绝这个级别时，回调 `error` 的 `ev.code` 为 `1100`（CONNACK 返回码 1）。只开 MQTT 5.0 的服务器对不上。
+使用支持 MQTT 5.0 的 broker。例如：
+
+~~~lua
+local c = assert(mqtt.create(on_mqtt, {
+    host = "broker.example.com",
+    client_id = "device-01",
+    protocol_version = 5,
+}))
+assert(c:open())
+~~~
+
+当 broker 明确以 CONNACK 拒绝协议版本时，`error` 回调的 `ev.code` 为 `1100`，分别对应 3.x 返回码 `1` 和 5.0 原因码 `0x84`。需要切换版本时先 `update`，再 `close`、`open`。
 
 ### 支持的特性
 
@@ -114,9 +126,9 @@ broker 拒绝这个级别时，回调 `error` 的 `ev.code` 为 `1100`（CONNACK
 | SUBSCRIBE / SUBACK | 本机 → broker / 回 | `sub`，以及每次 `connected` 后的 `auto_sub` |
 | UNSUBSCRIBE / UNSUBACK | 本机 → broker / 回 | `unsub` |
 | PINGREQ / PINGRESP | 本机 → broker / 回 | 协议心跳，见下一节 |
-| DISCONNECT | 本机 → broker | `close`、离网或拆连接时主动发 |
+| DISCONNECT | 本机 → broker；MQTT 5.0 也可由 broker 发出 | 本机主动断开，或收到 broker 的断开通知 |
 
-CONNECT 里会带上：ClientId、用户名、密码（空则省略）、Clean Session、Keep Alive、遗嘱（主题、内容、QoS、retain）。遗嘱内容最长 4096 字节。
+CONNECT 里带 ClientId、鉴权信息、Clean Session / Clean Start、Keep Alive 和可选的遗嘱。遗嘱内容最长 4096 字节。
 
 发布和订阅的 QoS 都可以是 `0` / `1` / `2`。发布可以带 retain。订阅主题可以使用单层通配符 `+` 和末尾的多层通配符 `#`。一次 `sub` 只订一个主题；`auto_sub` 也是逐条发 SUBSCRIBE。
 
@@ -124,35 +136,17 @@ CONNECT 里会带上：ClientId、用户名、密码（空则省略）、Clean S
 
 连接断了会自动再连（目标仍是「要连上」时）。这是 **连接级** 重试，见 [第 3 节](#3-目标态与自动重连)。`auto_sub` 列表会在每次 `connected` 之后再订，每个主题最多再试 3 次（一共 4 次 SUBSCRIBE）。这是订阅命令的重试。
 
-`clean_session = false` 时，这个标志会原样放进 CONNECT，broker **可以** 保留该 ClientId 的订阅和离线 QoS 1/2 队列。模组自己不把会话、订阅、未完成握手写进掉电存储。重连后只保证重放 `auto_sub`；只调用过 `sub` 的主题，要靠 broker 在 clean session 关闭时还记得。
+MQTT 3.x 将 `clean_session` 作为 Clean Session 标志发送。MQTT 5.0 将它映射为 Clean Start。为 `true` 时会话过期时间为 0，为 `false` 时请求继续会话，并发送 `Session Expiry Interval = 4294967295`。broker 可以按自身策略保留该 ClientId 的订阅和离线 QoS 1/2 队列。设备重连后会重放 `auto_sub`，临时 `sub` 的主题则依赖 broker 会话。模组没有会话、订阅和未完成握手的掉电存储。
+
+MQTT 5.0 的 CONNECT 还根据下行缓冲和回调队列预算声明 `Maximum Packet Size` 与 `Receive Maximum`。接收窗口按预算与整包上限计算，最多 8 条未完成确认的 QoS 1/2 消息。收到 CONNACK 后，若 broker 下发 `Server Keep Alive` 或 `Maximum Packet Size`，当前连接按收到的值计时和限制上行整包。
 
 ### 协议心跳
 
-有。这是 MQTT 的 **PINGREQ / PINGRESP**，由协议线程自己发，脚本不用周期 `pub`。
+协议线程负责 MQTT 的 `PINGREQ` 和 `PINGRESP`。CONNECT 的 `keepalive_interval` 单位为秒，默认 60，运行时为 10～65535。MQTT 5.0 若收到 CONNACK 的 `Server Keep Alive`，则用 broker 下发的值。
 
-`keepalive_interval` 就是 CONNECT 里的 Keep Alive，单位 **秒**，默认 60，范围 10～65535。小于 10 会抬到 10，所以这条连接关不掉心跳。
+发送活动会刷新心跳计时。到期时由线程发送 PINGREQ，并等待 PINGRESP，最多等待有效 Keep Alive 时长与 `command_timeout_ms` 中较短的一项。超时后触发断开事件并进入重连。需要向业务主题定期上报时，由脚本自己安排发布。
 
-判定方式：
-
-1. 每成功发出或收到一帧，空闲计时重新算一个 Keep Alive。
-2. 发送空闲或接收空闲任一到期，发一帧 PINGREQ。
-3. 发出后再等 **整整一个** Keep Alive。这段时间里收到 PINGRESP（或任意入站帧会刷新接收计时）就继续。
-4. 一个 Keep Alive 过后仍然没有 PINGRESP，认定连接已死：回调 `error`，`ev.code = 1206`，然后走自动重连。
-
-链路完全发呆时，从最后一帧到判定死亡大约是 **两个 Keep Alive**（一个用来决定该 ping，一个用来等 PINGRESP）。链路上还有 PUBLISH 时，心跳会跟着被推迟，不会按墙钟每 60 秒硬 ping 一次。
-
-本模块不会替脚本往某个业务主题打「应用层心跳」。要让云平台看到设备在线，仍是这条 TCP 上的 PING；平台若另外要求周期上报属性，由脚本自己 `pub_async`。
-
-已连接后，读套接字的单次等待会随低功耗档变化，避免空转把模组叫醒：
-
-| 配置 key | 默认 | 范围 | 对应档位 |
-| --- | --- | --- | --- |
-| `yield_timeout_normal_ms` | 70 | 50～300000 | 普通 |
-| `yield_timeout_low_power_ms` | 5000 | 50～300000 | 低功耗 |
-| `yield_timeout_ultra_low_power_ms` | 30000 | 50～300000 | 超低功耗 |
-| `yield_timeout_psm_plus_ms` | 30000 | 50～300000 | PSM+ |
-
-这四项 **立刻生效**，只影响「这一轮阻塞读多久」，不改变 Keep Alive 的死亡判定。读窗口比 Keep Alive 短时，也不会因为没在这一轮里读到 PINGRESP 就误断线。
+连接空闲时，线程阻塞在事件上，Socket 读写就绪、发送请求或心跳到期会唤醒它。四项 `yield_timeout_*_ms` 已在固件 **2.0.0** 中移除。
 
 ### 确认与重发
 
@@ -162,48 +156,45 @@ CONNECT 里会带上：ClientId、用户名、密码（空则省略）、Clean S
 
 | QoS | 这次调用里做什么 | 超时或断线之后 |
 | --- | --- | --- |
-| 0 | 写入发送缓冲即成功 | 无确认、无重发 |
+| 0 | 报文交给传输层发送后返回 | 无 broker 确认、无重发 |
 | 1 | 发一条 PUBLISH，等到 PUBACK 或 `command_timeout_ms` 用尽 | 这次失败。不会过一会儿再发 |
 | 2 | 发一条 PUBLISH，在同一次超时里走完 PUBREC → PUBREL → PUBCOMP | 这次失败。未完成的四步握手不保存，重连后续不上 |
 
 同一条连接上，QoS 1/2 的发布是 **串行握手**：前一条确认结束（或超时）才发下一条，没有「飞行中多条、按报文号定时重传」的窗口。
 
-`pub_async` 只是先放进内存队列（每路上限 **40 KiB**），由协议线程逐条按上表发送。出现下面任一情况，队列里的内容直接丢掉，不补发：
+`pub_async` 只是先放进内存队列（每路上限 **40 KiB**），由协议线程按上表处理。出现下面任一情况，队列里的内容直接丢掉，不补发：
 
 - 调用时还没 `connected`（`pub_async` 当场失败）
 - 这一条等到确认超时，或写出套接字失败
 - 连接断开、离网、`close`
 
-入站方向会立刻回确认，同样没有「确认没发出去就稍后再试」的队列：
+入站 PUBLISH 按下表接收。下行队列暂时没有空间时，协议线程保留当前消息并暂停继续读取，队列腾出空间后由事件唤醒，再尝试入队。
 
-| 收到 | 协议线程接着做 | 对脚本的含义 |
-| --- | --- | --- |
-| QoS 0 的 PUBLISH | 拷进下行队列 | 丢了就没了 |
-| QoS 1 的 PUBLISH | 先尝试入队，然后回 PUBACK | 入队失败也会回 PUBACK。broker 认为已送达，脚本可能没看到 |
-| QoS 2 的 PUBLISH | 入队并回 PUBREC；之后收到 PUBREL 再回 PUBCOMP | 模组不保存 QoS 2 事务。broker 重投时，`message` 会再来一次 |
+| 收到 | 协议线程处理 |
+| --- | --- |
+| QoS 0 的 PUBLISH | 交给下行队列 |
+| QoS 1 的 PUBLISH | 消息成功交给下行队列后发送 PUBACK |
+| QoS 2 的 PUBLISH | 消息成功交给下行队列后发送 PUBREC，收到 PUBREL 后发送 PUBCOMP。会话内用报文号识别未完成事务中的重复 PUBLISH |
 
-回调里的 `message` 包含主题、payload；固件 `1.4.3` 起还包含接收分片字段。入站 QoS、DUP、retain 都不会放进 `ev`。入站也不按报文号去重。
-
-所以：业务上要「至少一次」，脚本自己要能认重复、自己决定要不要再 `pub_async`。把 QoS 设成 2 得不到跨断线的恰好一次。
+确认表示消息已交给下行队列，投递到 Lua VM 及脚本回调在之后执行。Lua 运行时事件入队失败时记录日志。回调的 `message` 包含主题、正文和分片字段。QoS 1 的重投可能再次触发回调，业务需要跨断线、掉电确认时可用自己的消息编号和应答。
 
 ### 未实现的特性
 
 | 项 | 实际情况 |
 | --- | --- |
-| MQTT 5.0 | 无用户属性、主题别名、订阅标识、共享订阅 `$share`、会话过期、请求/响应、原因字符串、流量控制、遗嘱延迟、内容类型、消息过期 |
-| MQTT 3.1 | 不发送协议级别 3 |
+| MQTT 5.0 属性接口 | Lua API 暂不提供用户属性、主题别名、订阅标识、遗嘱延迟、消息过期、请求/响应属性等配置与回调字段 |
 | WebSocket | 无 |
 | 报文级重发 / 离线补发 | 见上一节。没有 DUP 重传，没有掉电或断线后的发布缓存 |
 | 应用层心跳主题 | 只有 PINGREQ。不会周期发布某个业务主题 |
-| 关闭心跳 | Keep Alive 最低 10 秒 |
+| 关闭心跳 | Lua 配置的 Keep Alive 最低 10 秒。MQTT 5.0 连接仍遵从 broker 的 Server Keep Alive |
 | 本地会话库 | `clean_session = false` 只通知 broker。模组不保存订阅和未完成 QoS |
-| 入站去重 | 无。重投会再次回调 |
+| 跨重启去重 | 模组不持久化入站 QoS 事务。QoS 2 去重针对当前保留的会话内事务 |
 | 回调里的 QoS / DUP / retain | `message` 不带这些字段 |
 | SUBACK 实际授予的 QoS | `sub` 只返回成败。broker 把 QoS 降级时，脚本看不到新级别 |
 | 一条 SUBSCRIBE 订多个主题 | 每次一个主题 |
 | 订阅过滤器槽 | 同时按过滤器登记 15 条。`auto_sub` 列表仍可写 20 条；超出槽位时这次 `sub` 可能返回失败，但 broker 上已经订上的报文仍会从默认路径进 `message`。一条报文同时命中多个过滤器时，回调来多次 |
-| 下行积压 | 接收队列 32 条、内存池 30 KiB。单条更大，或池子/队列已满，这条丢掉，只有日志，没有 `error` 回调。主题抄进回调时最长 255 字节，更长会截断 |
-| 单包大小 | 一整帧必须放进发送/接收缓冲（默认 4096，可到 16384）。更大的 PUBLISH 会把连接拆掉（`ev.code = 1401`）再重连 |
+| 下行积压 | 接收队列最多 32 条，内存池为 30 KiB。队列暂满时暂停收取，可用空间恢复后继续。入站主题最长 255 字节 |
+| 单包大小 | 整包含主题、协议头与正文。发送 / 接收缓冲默认 8192 字节，可配置到 32768；接收还受下行队列预算限制。超出有效接收上限会断线重连，并上报 `ev.code = 1401` |
 | Broker / 桥接 | 只做客户端 |
 
 ### 实现机制
@@ -223,14 +214,14 @@ CONNECT 里会带上：ClientId、用户名、密码（空则省略）、Clean S
   目标=要连且已驻网 →
         pre_connect
         → TCP 或 TLS（connect_timeout_ms）
-        → CONNECT（MQTT 3.1.1）
+        → CONNECT（按 protocol_version）
         → CONNACK
         → connected
         → 按 auto_sub 逐条 SUBSCRIBE（每条最多 4 次）
-        → 循环：先把异步发布队列发完，再读套接字（心跳、入站、回 PUBACK/PUBREC/PUBREL/PUBCOMP）
+        → 等待 Socket / 命令 / 心跳事件 → 处理收发及 QoS 确认 → 继续等待
         → 读失败 / 心跳失败 / 离网 → 清空未发队列 → disconnected → 回到「要连」
         │
-        ▼  入站 PUBLISH 拷贝
+        ▼  入站 PUBLISH 入队
 投递线程 → 运行时事件队列 → 调度循环里的 cb(ev)
 ```
 
@@ -246,24 +237,24 @@ CONNECT 里会带上：ClientId、用户名、密码（空则省略）、Clean S
 
 **1. 同步发布 `pub`**
 
-调用方一直占着当前协程，直到这一条写完（QoS 0）或握手结束（QoS 1/2）。期间协议线程让出套接字，由这次调用自己读确认。所以回调里不要 `pub`：调度循环被堵住，别的回调和任务都停。
+调用方一直占着当前协程，直到这一条写完（QoS 0）或握手结束（QoS 1/2）。协议线程执行发送并处理确认，调用方等待结果。回调里请用 `pub_async`，避免阻塞 Lua 调度循环。
 
 **2. 异步发布 `pub_async`**
 
-只入队就返回。协议线程在「已经连接」的每一轮里，先把队列按先进先出逐条发完，再去读套接字。QoS 1/2 的等待算在协议线程上，所以队列里若堆了多条 QoS 1，后面的主题会等前面的 PUBACK。队列按字节算，上限 40 KiB；超限时 `pub_async` 返回 `false, "publish_async failed"`，不会另起一条 `error` 回调。
+只入队就返回。协议线程按入队顺序发送。队列中已积压的连续 QoS 0 小包可以合为一次传输层写入，每批最多 4 条、约 1 KiB。单条就绪时立即发送。QoS 1/2 逐条等待协议确认。队列按字节算，上限 40 KiB；超限时 `pub_async` 返回 `false, "publish_async failed"`，不会另起一条 `error` 回调。
 
 未连接时不能入队。连接一旦离开「已连接」，还没发出去的整队丢掉。
 
 **3. 入站与状态事件**
 
-协议线程收到 PUBLISH 后，把主题和 payload 拷进接收队列（32 条，内存池 30 KiB），随即按 QoS 回确认，然后继续读套接字。投递线程从这队取出，放进 Lua 运行时队列。`connected` / `disconnected` / `error` / `pre_connect` 由协议线程直接放进运行时队列，不经这 32 条。
+协议线程收到 PUBLISH 后把主题和 payload 交给接收队列（32 条，内存池 30 KiB），入队后按 QoS 回确认。投递线程从这队取出，放进 Lua 运行时队列。`connected` / `disconnected` / `error` / `pre_connect` 由协议线程直接放进运行时队列，不经这 32 条。
 
 用户函数 `cb(ev)` 在调度循环里执行。要求短：不要 `rt.delay`、`wait_connect`、同步 `pub`。回包用 `pub_async`。同一轮断线里，相同 `ev.code` 的 `error` 只入队一次，直到再次 `connected`。
 
 因此可能出现：
 
 - `pub_async` 已返回 `true`，随后断线，这条再也发不出去，也没有单独的「发布失败」回调
-- broker 已收到 PUBACK，脚本的 `message` 却因为接收队列满了没出现
+- broker 已收到 PUBACK，后续 Lua VM 事件投递仍可能因内存不足或事件队列满而失败
 - `connected` 先到，`auto_sub` 的 SUBSCRIBE 还在逐条进行；紧接着的 `message` 取决于 broker 何时开始推
 
 ### 云平台适配
@@ -402,22 +393,17 @@ Lua 里要自己写成：
 ### 3.4 重连节奏（`open` 之后、`close` 之前一直有效）
 
 1. **还没驻网**  
-   先等网。等到或超时后回到主循环再判断，**不会自己停掉托管**。
+   线程阻塞等待网络状态事件，网络恢复后继续建连。非 PSM 状态有 10 分钟的保底检查。
 
-2. **对端还没配好**（host 空或 port 为 0）  
-   按 `poll_interval_ms` 空转，等你 `update` 或 `open(host, port, ...)`。
+2. **持续建连失败**  
+   - 每轮开始后的前 5 秒，每次失败后等 `poll_interval_ms` 再试，默认 200 ms，范围 20～500 ms。
+   - 连续失败满 5 秒后，每次失败固定等 **500 ms** 再试。单次建连自身的耗时另外计算。
+   - 成功建连后重置该计时。主动 `close` 再 `open` 也会重新开始。
 
-3. **正在连、连失败**（从 `close` 后的第一次 `open` 算起）  
-   - 前 5 秒：高频，每隔 `poll_interval_ms`（默认 30，范围 20～10000）再试  
-   - 满 5 秒还没连上：低频，每隔 `reconnect_interval_ms`（默认 5000，范围 1000～60000）再试  
-   - 这 5 秒固定，改不了。连上后两档清掉；你 `close` 再 `open`，重新从高频开始。
+3. **已经连上又断了**  
+   内部重新开始建连。已离网时先等网络恢复，目标仍为「要连」。
 
-4. **已经连上又断了**  
-   上报事件后目标仍是「要连」，内部立刻再试。不要在回调里 `open`。
-
-`keepalive_interval` 是 MQTT 协议心跳（秒）。判定死亡后仍走上面的自动重连，不改间隔。空闲多久才 ping、多久才认定没收到 PINGRESP，见 [协议心跳](#协议心跳)。
-
-`poll_interval_ms` 和四档 `yield_timeout_*_ms` **改了马上用上**，不用等重连。其余多数项等下次建连才合并，见 [第 9 节](#9-配置表)。
+`poll_interval_ms` 的更新用于后续快速阶段等待。MQTT 的 `reconnect_interval_ms` 已在固件 **2.0.0** 中移除。
 
 低功耗切到不在网档时，MQTT 会感应目标并自动挂起，不必先 `close`。见 `lp` 文档 3.5。
 
@@ -465,7 +451,7 @@ mqtt.open(c, host, port, id) -- 错误：模块表上只有 create
 | `"connected"` | MQTT CONNACK 成功 |
 | `"disconnected"` | 已断开（目标仍可能是「要连」，内部会重连） |
 | `"message"` | 收到订阅报文 |
-| `"error"` | 出错，看 `ev.code` |
+| `"error"` | 出错，看 error code（`ev.code`），表在 [13.2](#132-回调-evevent--error-时的-evcode) |
 
 `ev.event` 只会是上表五种。
 
@@ -546,7 +532,6 @@ mqtt.create(cb, cfg)
 
 ```lua
 local c, err = mqtt.create(on_mqtt, {
-    reconnect_interval_ms = 5000,
     keepalive_interval = 60,
     clean_session = true,
 })
@@ -863,7 +848,7 @@ obj:wait_connect(timeout_ms)
 
 动态改参。填了的 key 覆盖，没填的保持。多数项先写入 **待生效缓存**。
 
-**例外**：`poll_interval_ms` 和四档 `yield_timeout_*_ms` 立刻生效。
+`poll_interval_ms` 的新值直接用于后续快速重连等待。
 
 **调用模式**
 
@@ -878,11 +863,11 @@ obj:update(cfg)
 - 成功：`true, "ok"`
 - 失败：`nil, "invalid mqtt client"` 或 `nil, "update failed"`
 
-已连接时改对端 / 鉴权 / 心跳 / 缓冲 **不会热改当前这条**。立刻换 broker：先 `close`。
+对端、鉴权、协议版本、心跳和缓冲等配置在下次建连时使用。要应用新值，可以在 `update` 后执行 `close` 和 `open`。
 
 ```lua
-c:update({ reconnect_interval_ms = 10000 })
-c:update({ host = "mqtts.doiot.cn", port = 1883 })
+c:update({ poll_interval_ms = 250 })
+c:update({ host = "broker.example.com", port = 1883, protocol_version = 5 })
 ```
 
 ---
@@ -974,18 +959,14 @@ obj:platform("onenet")
 | `client_id` | string | `"lua_mqtt"` | 缓存最长 127 字节 | 下次 CONNECT 前 |
 | `username` | string | 空 | 缓存最长 127 字节 | 下次 CONNECT 前 |
 | `password` | string | 空 | 缓存最长 255 字节 | 下次 CONNECT 前。OneNET 下当 key，不下发明文 |
-| `reconnect_interval_ms` | number | 5000 | 1000～60000 | 下次进入未连接、准备建连时 |
-| `poll_interval_ms` | number | 30 | 20～10000 | **立刻生效**；也是高频重连 / 空转间隔 |
+| `protocol_version` | number | 4 | 3、4 或 5 | 下次 CONNECT，分别对应 3.1、3.1.1、5.0 |
+| `poll_interval_ms` | number | 200 | 20～500 ms，超出时取边界值 | 用于下一次快速重连等待 |
 | `connect_timeout_ms` | number | 5000 | 1000～5000 | 下次建连前，单次建连超时 |
 | `command_timeout_ms` | number | 30000 | 1000～300000 | 下次建连前，协议命令超时 |
 | `keepalive_interval` | number | 60 | 10～65535 **秒** | 下次 CONNECT 时带上（协议心跳） |
-| `yield_timeout_normal_ms` | number | 70 | 50～300000 | **立刻生效**。普通功耗下单次读等待 |
-| `yield_timeout_low_power_ms` | number | 5000 | 50～300000 | **立刻生效**。低功耗下单次读等待 |
-| `yield_timeout_ultra_low_power_ms` | number | 30000 | 50～300000 | **立刻生效**。超低功耗下单次读等待 |
-| `yield_timeout_psm_plus_ms` | number | 30000 | 50～300000 | **立刻生效**。PSM+ 下单次读等待 |
 | `clean_session` | **boolean** | `true` | — | 下次 CONNECT 时带上 |
-| `send_buffer_size` | number | 4096 | 2048～16384 | 下次重连时重新分配 |
-| `recv_buffer_size` | number | 4096 | 2048～16384 | 下次重连时重新分配 |
+| `send_buffer_size` | number | 8192 | 2048～32768 | 单条发布载荷上限，下次重连时生效 |
+| `recv_buffer_size` | number | 8192 | 2048～32768 | 下次重连时重新分配 |
 | `will_enable` | **boolean** | `false` | — | 下次 CONNECT |
 | `will_topic` | string | 空 | — | 下次 CONNECT |
 | `will_message` | string | 空 | 最长 4096 字节 | 下次 CONNECT |
@@ -1007,7 +988,7 @@ obj:platform("onenet")
 
 当前这条连接完全不热改（对端、鉴权、心跳、缓冲都不改）。等这条断了、内部重连（或你 `close` 再 `open`）才用上新值。
 
-`poll_interval_ms` 立刻改空转 / 高频间隔。四档 `yield_timeout_*_ms` 立刻改已连接后的单次读等待。
+`poll_interval_ms` 更新后用于接下来的快速重连等待。已连接时继续按 Socket 和心跳等事件唤醒。
 
 TLS 各项也等下次建连。已经连着明文时要改走 MQTTS：`update` 写好 `tls_*` 和证书，再 `close` 然后 `open`。
 
@@ -1118,7 +1099,7 @@ function cb(ev)
 | `ev.chunk_index` | integer | `message`，固件 1.4.3：分片序号，从 1 开始 |
 | `ev.chunk_count` | integer | `message`，固件 1.4.3：原消息的总片数 |
 | `ev.is_last` | boolean | `message`，固件 1.4.3：本片是否为最后一片 |
-| `ev.code` | integer | `error` 时有意义 |
+| `ev.code` | integer | `error` 和异常 `disconnected` 的 error code / mqtt error code，见 [13.2](#132-回调-evevent--error-时的-evcode) |
 | `ev.client` | userdata | 这个客户端对象 |
 
 业务按 `event` 分支即可。
@@ -1140,7 +1121,7 @@ function cb(ev)
 - 二进制正文中的 NUL 字节计入长度。空 MQTT 正文的 `data_len = total_len = 0`，片数为 1，`ev.data` 可以不存在。
 - 完整事件入队失败时返回投递失败，MQTT 桥接层记录日志。消息进入队列后由 VM 切片，分片过程共用这一条队列记录。
 
-**MQTT 整包接收还受 `recv_buffer_size` 限制**，默认 4096，最大 16384 字节，且容量包含 MQTT 协议头和主题。协议层成功接收消息之后，才进入这里的 Lua 回调流程。接收缓冲区大小、下行队列内存池及 Lua 回调片大小是三项独立限制。
+`recv_buffer_size` 按 MQTT 整包计算，包含协议头、主题和正文，默认 8192，最大 32768 字节。独立 Lua MQTT 客户端的回调队列预算为 30 KiB，需预留队列记录和主题空间，因此有效接收上限还会受这项预算约束。要测试跨越 16 KiB 的 Lua 分片，可以先将 `recv_buffer_size` 配到 32768。若 RTU 通道需要接收完整 30 KiB 正文，可同时上调该通道的 `callback_queue_mem_max`。见 [RTU 配置手册](../rtu_config/rtu_config.md#10-mqttn)。
 
 下面以原消息已成功进入运行时为前提，展示切片边界。16385 字节这一行用于说明运行时规则。
 
@@ -1173,7 +1154,7 @@ end, {
     host = "broker.emqx.io",
     port = 1883,
     client_id = "lua_chunk_receiver",
-    recv_buffer_size = 16384,
+    recv_buffer_size = 32768,
 })
 
 if not c then
@@ -1211,6 +1192,8 @@ c:open(host, port, device_name, product_id, access_key)
 ---
 
 ## 13. 错误与返回约定
+
+回调里的 `ev.code` 就是错误码。日志和检索也写作 error code、mqtt error code，常见一行是 `mqtt error code=1000`：`1000` 表示 TCP 还没连上。完整整数表在 [13.2](#132-回调-evevent--error-时的-evcode)。
 
 先看返回形态，再拿 `err` 字符串或回调 `ev.code` 对下面两张表。类型错（缺回调、QoS 越界、`pub` 参数组合不对）走 **抛错**，不是 `nil, err`。
 
@@ -1267,6 +1250,7 @@ c:open(host, port, device_name, product_id, access_key)
 | `auto_sub failed` | `auto_sub` | 内部登记失败 |
 | `publish failed` | `pub` | 未连接、主题非法、内部发送失败 |
 | `publish_async failed` | `pub_async` | 队列满或句柄无效 |
+| `packet too large` | `pub` / `pub_async` | 单条发布超过载荷或 broker 报文上限，返回 `false` |
 | `update failed` | `update` | 句柄无效或参数没吃进去 |
 | `set_param failed (client_id)` | `auth` | client_id 没写下发 |
 | `set_param failed (username)` | `auth` | username 没写下发 |
@@ -1284,7 +1268,9 @@ c:open(host, port, device_name, product_id, access_key)
 
 `bad argument #n`：该 string/function/integer 的位置给了别的类型。
 
-### 13.2 回调 `ev.event == "error"` 时的 `ev.code`
+### 13.2 回调 `error` 或 `disconnected` 的 error code（`ev.code`） {#132-回调-evevent--error-时的-evcode}
+
+下表的整数就是 `ev.code`，也叫 error code、mqtt error code。日志里的 `mqtt error code=1000` 对表中的 `1000`。模块不导出这些数字，也没有 `NET_MQTT_ERR_*` 符号名。
 
 同一路连续相同 `code` 不会再投递（避免重连刷屏）。连上后计数清零，下次新码会再来。
 
@@ -1311,19 +1297,19 @@ c:open(host, port, device_name, product_id, access_key)
 | `1202` | 发布失败 | 未连接、主题非法、QoS |
 | `1203` | 发布队列满（保留码） | 当前 `pub_async` 队列满时直接返回 `publish_async failed`，不投递这条 `error` |
 | `1204` | 会话循环失败（通用） | 看是否伴随 1205～1207 |
-| `1205` | 读/套接字超时或出错 | 链路闪断，随后会重连 |
-| `1206` | 心跳无 PINGRESP | 中间设备吃包、keepalive 过短/过长 |
+| `1205` | 会话读写失败或超时 | 链路断开或心跳超时，随后会重连 |
+| `1206` | 旧版专用心跳错误码 | 2.0.0 的心跳超时通过 `disconnected` 报告，原因码为 `1205` |
 | `1207` | 发 PUBACK/PUBREL 失败 | 上行卡住 |
 | `1208` | 主动断开失败 | 少见，句柄已坏 |
 | `1300` | 参数无效 | 某次内部调用参数被拒 |
 | `1301` | 句柄无效 | 对象已拆仍在用 |
 | `1302` | 未初始化 | `create` 未成功就当已连用 |
-| `1303` | 未连接 | 在 `connected` 之前 `pub`/`sub`（`pub_async` 可排队，同步 `pub` 常失败） |
+| `1303` | 未连接 | 在 `connected` 之前 `pub`/`sub`或 `pub_async` |
 | `1304` | 已连接 | 内部状态冲突，少见 |
 | `1305` | 主题无效 | 空串、非法通配 |
 | `1306` | QoS 无效 | 不是 0/1/2 |
 | `1400` | 内存分配失败 | 减小 `rx_buf`/`tx_buf`，少开路数 |
-| `1401` | 缓冲区太小 | 报文大于 create 时的缓冲；加大再 `create` |
+| `1401` | 缓冲区太小 | 检查整包是否超过生效的缓冲或下行预算 |
 | `1500` | 未知 | 对不上上面的码 |
 | `1501` | 内部错误 | 协议栈异常，可 `close` 再 `open` |
 | `1502` | 工作线程错误 | 线程没跑起来或已退出 |
@@ -1338,16 +1324,16 @@ c:open(host, port, device_name, product_id, access_key)
 | --- | --- | --- |
 | 客户端路数 | 4 | 整机，跨脚本共享；模块表无此常量 |
 | 自动订阅 | 20 条 | `auto_sub` 全量覆盖 |
-| 发送 / 接收缓冲 | 2048～16384 | 默认 4096；下次重连分配 |
+| 发送 / 接收缓冲 | 2048～32768 | 默认 8192；下次重连分配 |
 | Lua 单次接收回调正文 | 16384 字节 | 固件 1.4.3；运行时按原消息边界顺序切片，见 [11.1](#11-1-receive-chunks) |
 | 遗嘱消息 | 4096 字节 | — |
 | 高频重连窗 | 固定 5 秒 | 改不了 |
 | `client_id` / `username` 缓存 | 127 字节 | 超出截断 |
 | `password` / access key 缓存 | 255 字节 | 超出截断 |
 | 异步发布队列 | 40 KiB / 路 | 只在已连接时接受 `pub_async`；断线整队丢弃 |
-| 下行接收队列 | 32 条，内存池 30 KiB | 满或单条超过池子则丢弃，无 `error` 回调 |
+| 下行接收队列 | 32 条，内存池 30 KiB | 暂满时等待下行队列释放空间 |
 | 订阅过滤器槽 | 15 | 列表上限仍是 `auto_sub` 的 20 条；槽满时多出来的订阅调用可能失败，报文仍可能进 `message` |
-| 回调中的主题 | 255 字节 | 更长截断 |
+| 入站主题 | 255 字节 | 更长将导致会话断开 |
 | CA 证书 | 6144 字节 | 内联 PEM 或 ublob 读入后都是这个上限 |
 | 客户端证书 / 私钥 | 各 4096 字节 | 同上 |
 | ublob 证书名 | 95 字节 | `{ ublob = name }` 里的短名 |
@@ -1364,8 +1350,7 @@ c:open(host, port, device_name, product_id, access_key)
 | 掉线 | 什么都不用做，内部重连；`auto_sub` 会再订 |
 | 主动暂停 | `close`；再连再 `open` |
 | 立刻换 broker | `close` 后 `open(新host, 新port, ...)` |
-| 已连接时改重连间隔 | `update`；下一次断线重连才用 |
-| 马上改空转间隔 | `update({ poll_interval_ms = n })` |
+| 改快速重连等待 | `update({ poll_interval_ms = n })`，持续失败满 5 秒后固定为 500 ms |
 | 长期主题 | `auto_sub`，最好在第一次 `open` 前 |
 | 当前会话临时订 | `sub`（重连后不会自动再订） |
 | 回调里回包 | `pub_async` |
@@ -1380,7 +1365,7 @@ c:open(host, port, device_name, product_id, access_key)
 
 ## 16. 完整示例
 
-与 [examples/nt26/network/mqtt/mqtt_client](../../../../../examples/nt26/network/mqtt/mqtt_client) 一致。`mqtts.doiot.cn` 是 **普通 MQTT 测试服务器**（不是度云物联云平台），用户名 `doiot`、密码 `web`，`client_id` 用设备 IMEI；网页往 `/server/<IMEI>` 发，模组就能收到。度云物联（玄武）是度云公司推出的云平台（与 OneNET 同类），Broker `5giot.cn`，请走 AT，见 [专栏 · MQTT 连接度云物联](../../at/topics/5giot.md)；脚本自己 `open` 时要手写 `S&` 三元组，不会自动按 `"doiot"` 平台拼。
+此处使用固件 2.0.0 的配置字段，连接流程可对照 [mqtt_client 例程](../../../../../examples/nt26/network/mqtt/mqtt_client)。`mqtts.doiot.cn` 是 **普通 MQTT 测试服务器**（不是度云物联云平台），用户名 `doiot`、密码 `web`，`client_id` 用设备 IMEI；网页往 `/server/<IMEI>` 发，模组就能收到。度云物联（玄武）是度云公司推出的云平台（与 OneNET 同类），Broker `5giot.cn`，请走 AT，见 [专栏 · MQTT 连接度云物联](../../at/topics/5giot.md)；脚本自己 `open` 时要手写 `S&` 三元组，不会自动按 `"doiot"` 平台拼。
 
 ```lua
 local rt   = require("rt")
@@ -1425,13 +1410,12 @@ TOPIC_PUB = "/device/" .. CLIENT_ID
 TOPIC_SUB = "/server/" .. CLIENT_ID
 
 c, err = mqtt.create(on_mqtt, {
-    reconnect_interval_ms = 5000,
-    poll_interval_ms = 30,
+    poll_interval_ms = 200,
     connect_timeout_ms = 5000,
     keepalive_interval = 60,
     clean_session = true,
-    send_buffer_size = 4096,
-    recv_buffer_size = 4096,
+    send_buffer_size = 8192,
+    recv_buffer_size = 8192,
 })
 if not c then
     log.error("create fail %s", err)
@@ -1448,8 +1432,6 @@ local ready = c:wait_connect(20000)
 if c:status() then
     c:pub(TOPIC_PUB, "hello mqtt", 0, 0)
 end
-
-c:update({ reconnect_interval_ms = 10000 })
 
 while true do
     log.info("status connected=%s", c:status())
@@ -1480,7 +1462,7 @@ broker 关掉连接后日志会看到 `disconnected`，然后内部自己再连�
 | `obj:pub_async(...)` | 入队发布（参数同 `pub`） | 同上 |
 | `obj:status()` | 是否已 MQTT 连接 | boolean |
 | `obj:wait_connect([ms])` | 协程等到连上 | boolean |
-| `obj:update(cfg)` | 改缓存；`poll_interval_ms` 与 `yield_timeout_*_ms` 立刻生效 | `true, "ok"` 或 `nil, err` |
+| `obj:update(cfg)` | 更新配置，`poll_interval_ms` 用于后续快速重连等待 | `true, "ok"` 或 `nil, err` |
 | `obj:auth(...)` | 改三元组，`nil` 的项不改 | `true, "ok"` 或 `nil, err` |
 | `obj:platform("normal"\|"onenet")` | 鉴权平台 | `true, "ok"` 或 `nil, err` |
 
@@ -1506,3 +1488,5 @@ broker 关掉连接后日志会看到 `disconnected`，然后内部自己再连�
 | 2.0.1 | 2026-10-20 | 增加 MQTTS 例程 `examples/nt26/network/mqtt/mqtts`。单向认证，CA 为 DigiCert Global Root G2，连 `broker.emqx.io:8883` |
 | 2.1.0 | 2026-11-09 | 对应固件 1.4.3。修复 Lua 接收正文超过 8192 字节的静默截断；单次回调最多 16384 字节，超出按顺序分片；补充分片字段、重组示例及底层接收上限说明 |
 | 2.1.1 | 2026-11-09 | 对应固件 1.4.4：修复底层部分发送后剩余长度错误及零进度处理，补充发送缓冲边界说明 |
+| 2.2.0 | 2026-11-18 | 对应固件 2.0.0，新增 3.1 和 5.0，更新事件唤醒、重连、QoS 确认和缓冲限制 |
+| 2.2.1 | 2026-11-20 | 13.2 增补 error code、mqtt error code，与日志 `mqtt error code=` 对齐 |

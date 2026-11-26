@@ -1,8 +1,8 @@
 # http
 
-**文档版本** `1.4.0`
+**文档版本** `1.5.1`
 
-同步 HTTP/HTTPS 客户端。`request` / `get` / `post` 完成一次请求并返回响应，响应体可以进 Lua 字符串，也可以落到 **ublob**、已挂载的 **LittleFS**，或已挂载的 FlashDB。固件 `1.4.3` 起增加 `http.upload`，支持上传对象和取数回调两种 chunked 上传方式。
+HTTP/HTTPS 客户端。`request` / `get` / `post` 在收到响应后返回，等待网络时默认让出当前协程。响应体可以进 Lua 字符串，也可以落到 **ublob**、已挂载的 **LittleFS**，或已挂载的 FlashDB。固件 `1.4.3` 起增加 `http.upload`，支持上传对象和取数回调两种 chunked 上传方式。
 
 **上传接口对应固件版本** `1.4.3`。上传参数、返回值、错误处理见 [6.9 Chunked 上传](#6-9-upload)。
 
@@ -20,7 +20,7 @@ local http = require("http")
 
 - [1. 模块定位](#1-模块定位)
 - [2. 框架结构](#2-框架结构)
-- [3. 阻塞语义](#3-阻塞语义)
+- [3. 协程与阻塞模式](#3-阻塞语义)
 - [4. 常量与枚举](#4-常量与枚举)
 - [5. 类型约定](#5-类型约定)
 - [6. 模块函数](#6-模块函数)
@@ -67,7 +67,7 @@ local http = require("http")
 6. 固件 `1.4.3` 起，`http.upload(opts)` 返回上传对象；`http.upload(opts, producer)` 按需取数并完成上传，支持 POST/PUT。
 7. `http.client(opts)` 建立固定服务地址的客户端，`c:get/post/request/upload` 共用它的连接。
 
-请求不会在后台自动执行，失败的请求也不会自动重放。客户端保留的是 TCP/TLS 连接；空闲超时会释放连接，下一次新请求按需重建。没有 HTTP 心跳或自动补发业务数据。
+客户端复用 TCP/TLS 连接。连接空闲到期后被释放，下一次请求按需重建。定时器按最早的空闲截止时间唤醒，所有连接关闭后停止。失败的请求由业务代码决定是否重试。
 
 不要在 UART / MQTT / TCP 回调里调用：一次请求会占住整条 Lua 引擎线程。
 
@@ -93,32 +93,40 @@ local http = require("http")
         （默认）          （小文件）     已挂载 FlashDB
 ```
 
-| 路径 | 调用当场做什么 | 是否让出协程 | body 去哪 |
-| --- | --- | --- | --- |
-| 无 `save` | 发请求、收完整响应 | **否** | `resp.body` 字符串 |
-| `save` → ublob | 同上，再覆盖写入 ublob | **否** | 内部二进制文件；`body=""` |
-| `save` → lfs | 同上，再写入已挂载分区 | **否** | 外挂 Flash 上的路径 |
-| `save` → kv / ts | 同上，再写入已挂载库 | **否** | FlashDB 键 / 一条时序 |
-| `upload(opts)` | 建连接、发请求头，随后用对象写入并结束 | **否**，每个网络操作同步执行 | `finish()` 返回响应表 |
-| `upload(opts, producer)` | 回调取数、发送 chunk、结束并读取响应 | **否** | 调用返回响应表 |
-| `client(opts)` | 建立 TCP/TLS 连接，返回客户端 | **否** | 暂无正文 |
-| `c:request/get/post/upload` | 借用客户端连接，完成本次请求或上传 | **否** | 响应表或上传对象 |
+| 路径 | 执行时机 | 返回值 |
+| --- | --- | --- |
+| 无 `save` | 等待完整响应 | `resp.body` 为 Lua 字符串 |
+| `save` → ublob | 收完后压缩并原子替换 | `body=""`，内部二进制文件 |
+| `save` → lfs | 边接收边写入已挂载分区，完成后原子替换 | `body=""`，外挂 Flash 路径 |
+| `save` → kv / ts | 收完后写入已挂载库 | `body=""`，FlashDB 键或时序记录 |
+| `upload(opts)` | 建连后按次写入，最后接收响应 | `finish()` 返回响应表 |
+| `upload(opts, producer)` | 交替调用取数函数并发送数据，最后接收响应 | 响应表 |
+| `client(opts)` | 建立 TCP/TLS 连接 | 客户端对象 |
+| `c:request/get/post/upload` | 从客户端取得连接并完成事务 | 响应表或上传对象 |
 
-和 TCP/MQTT 不同：没有独立工作线程替你收包。整次调用占着当前协程。
+在可让出的 Lua 任务中，网络等待默认让出当前协程。各操作都可以用 `blocking = true` 选择阻塞模式。
 
 ---
 
-## 3. 阻塞语义
+## 3. 协程与阻塞模式 {#3-阻塞语义}
 
-`request` / `get` / `post` **不是** `rt.delay` 那种让出：
+主脚本和 `rt.task_start` 创建的协程调用 HTTP 时，默认在等待建连、发送和接收期间让出协程。响应或错误就绪后，原协程恢复，返回值和原来相同。其他 Lua 任务、定时器和回调在这段等待期间仍可执行。
 
-- 当前协程停住
-- 其它 Lua 任务、定时器、IO 回调都要等它结束
-- 默认发送/接收超时各 30 秒；再加大文件，整机业务会卡住
+~~~lua
+local http = require("http")
+local resp, code, err = http.get("https://example.com/status")
+-- 当前协程在网络等待期间自动让出，收到响应后执行到这里。
+~~~
 
-失败不会自动重试。HTTPS 握手、大 body、慢站点（如 httpbin）都会把这次调用拉长。
+传入 `blocking = true` 可强制当前调用沿用阻塞方式。在不允许让出的回调等上下文中，调用也按阻塞方式执行。需要让出时，把请求放到可让出的任务里。
 
-固件 `1.4.3` 的 `upload`、`write`、`poll`、`finish`、`send` 同样同步执行，占用当前 Lua VM 线程。取数回调需要及时返回。需要事件供数时，可以保存上传对象，由任务协程消费事件数据并逐次 `write()`，数据结束时 `finish()`；串口、MQTT 等快捷回调先转交数据。
+~~~lua
+local resp, code, err = http.get("https://example.com/status", { blocking = true })
+~~~
+
+这个选项适用于 `request` / `sync` / `get` / `post`、`http.client` 和 `http.upload`。长连接客户端可在创建时设置默认值，并可按次覆盖。上传对象会沿用创建时的设置。上传的开连接、写入、轮询和等待响应均可让出，取数回调与响应落盘在 Lua VM 中执行。
+
+最多有 2 个后台 HTTP 操作并行运行，另有 4 个排队名额。队列满时返回 `-17`。正在使用的长连接客户端每次只处理一个事务。
 
 ---
 
@@ -146,7 +154,7 @@ local http = require("http")
 | `http.TLS_SERVER_AUTH` | `2` | 单向认证 | 必须 `ca_cert` |
 | `http.TLS_MUTUAL_AUTH` | `3` | 双向认证 | `ca_cert` + `client_cert` + `client_key` |
 
-其它整数未导出。`https://` 必须设 `tls_mode`，否则握手按「不校验」以外的路径可能直接失败。demo 明文站点也一律带上 `TLS_INSECURE`。
+HTTPS 默认使用 `http.TLS_INSECURE`。使用单向或双向认证时，设置对应的 `tls_mode` 和证书材料。证书时间策略按连接生效，设备已校时时可用 `tls_ignore_time = false` 校验证书有效期。
 
 ### 4.3 URL 编码等级
 
@@ -179,7 +187,8 @@ local http = require("http")
 | 名称 | 实际类型 | 取值 |
 | --- | --- | --- |
 | `opts` | table | 请求配置；`url` 必填 |
-| `url` | string | 完整 `http://` 或 `https://` |
+| `url` | string | HTTP/HTTPS URL，最多 1024 字节 |
+| `path` | string | 可选，直接追加到 `url`。最终路径和查询串合计最多 2560 字节，包含开头的 `/` |
 | `method` | string | `METHOD_*` 或同等字面量 |
 | `body` / `data` / `post_data` | string | 请求体，三选一 |
 | `headers` | table | 见第 8 节 |
@@ -402,12 +411,15 @@ SDK 为非空写入生成 chunk 帧，结束时发送 `0\r\n\r\n`。指定总长
 
 | `opts` 字段 | 约定 |
 | --- | --- |
-| `url` | 必填，完整 HTTP/HTTPS URL |
+| `url` | 必填，HTTP/HTTPS URL，最多 1024 字节 |
+| `path` | 可选，直接追加到 `url`。最终路径和查询串合计最多 2560 字节 |
 | `method` | `"POST"` 或 `"PUT"`，默认 `"POST"` |
 | `total_bytes` | 省略表示未知长度；显式 0 表示空上传；范围 0～4294967295 |
 | `content_type` | 默认 `application/octet-stream` |
 | `headers` | 沿用 [自定义头](#8-自定义头) 的格式，最多 32 对 |
-| `timeout_s` / `timeout_r` | 发送/响应接收超时，单位秒；0 或省略使用 30，最大 3600 |
+| `blocking` | 布尔，默认 `false`。为 `true` 时该上传对象的网络操作使用阻塞方式 |
+| `timeout_s` / `timeout_r` | 发送和响应接收阶段超时，单位秒。省略或 0 使用 30，最大 3600 |
+| `total_timeout_ms` | 从提交上传到完成的总时间，默认 120000 毫秒。设为 0 时只使用阶段超时 |
 | `connect_timeout_s` | 0 或省略沿用底层连接默认值 |
 | `max_response_size` | 响应正文内存上限；0 或省略使用 16 KiB，最大 1 MiB |
 | `expect_wait_ms` | 等待 `100 Continue` 的时间；0 或省略使用 1000 ms，最大 30000 ms |
@@ -545,10 +557,12 @@ c:close()
 
 | opts 字段 | 默认 / 范围 | 说明 |
 | --- | --- | --- |
-| `origin` | 必填；`url` 为别名 | HTTP/HTTPS 服务地址，只取 scheme、host、port；即使含路径，也不会作为后续请求的路径前缀 |
+| `origin` | 必填，最多 1024 字节，`url` 为别名 | HTTP/HTTPS 服务地址，只取 scheme、host、port |
+| `blocking` | 布尔，默认 `false` | 控制初次建连和后续请求的默认模式，可按次覆盖 |
 | `idle_timeout` | 省略或 0 使用 60 秒，最大 86400 | 上次事务结束后的连接空闲时长；超时释放 TCP/TLS，客户端对象仍可使用 |
 | `timeout_s` / `timeout_r` | 省略或 0 使用 30 秒，最大 3600 | 后续请求的默认发送 / 接收超时，可按次覆盖 |
-| `connect_timeout_s` | 省略或 0 沿用底层默认值，最大 3600 秒 | 建立连接时使用；连接超时由客户端配置持有 |
+| `connect_timeout_s` | 省略或 0 沿用底层默认值，最大 3600 秒 | 建立连接时使用，连接超时由客户端配置持有 |
+| `total_timeout_ms` | 省略使用 120000，范围 0–3600000 | 初次建连和后续每次请求的总时间，单位毫秒。后续请求可覆盖，0 只用阶段超时 |
 | `pdp_id` | 0～255，默认 0 | 固定 PDP 上下文 |
 | `tls_mode`、证书、SNI、套件等 | 沿用 [HTTPS](#9-https) 字段 | 固定连接身份；客户端复制持有证书内容 |
 | 请求头、Basic Auth、限速、响应上限、保存选项 | 沿用各自请求字段 | 作为后续请求的默认值，按次 opts 可以覆盖 |
@@ -607,16 +621,19 @@ AT 侧连接保持与自由会话见 [HTTPCONN](../../at/manual/http.md#10-athtt
 
 | key | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `url` | string | 必填 | 完整 URL |
+| `url` | string | 必填 | HTTP/HTTPS URL，最多 1024 字节 |
+| `path` | string | 无 | 追加到 `url`，最终路径和查询串合计最多 2560 字节 |
 | `method` | string | 无 body→GET；有 body→POST | 见第 4.1 节 |
 | `body` / `data` / `post_data` | string | 无 | 请求体，三选一，先认 `body` |
 | `content_type` | string | 不自动补 | POST/PUT 的 Content-Type |
 | `headers` | table | 无 | 最多 32 对，见第 8 节 |
 | `basic_auth_user` + `basic_auth_password` | string | 无 | **成对**才生效 |
+| `blocking` | boolean | `false` | `true` 强制阻塞当前 VM |
 | `timeout_s` | integer | `30`（写 `0` 也由协议层补默认） | 发送超时（秒） |
-| `timeout_r` | integer | `30` | 接收超时（秒）；`timeout_s` / `timeout_r` 最大 3600 秒 |
+| `timeout_r` | integer | `30` | 接收超时（秒），`timeout_s` / `timeout_r` 最大 3600 秒 |
+| `total_timeout_ms` | integer | `120000` | 包含排队、DNS、TCP、TLS 与收发。范围 0–3600000 毫秒，0 只用阶段超时，超时返回 `-8` |
 | `pdp_id` | integer | `0` | PDP 上下文 |
-| `max_response_size` | integer | `0` = 不限制 | 响应体上限（字节），超出 `-15` |
+| `max_response_size` | integer | 普通请求 256 KiB | 响应体上限（字节），超出返回 `-15`。省略或填 0 使用目标的默认值，外挂 LittleFS 下载由分区可用空间约束 |
 | `require_content_length` | boolean | `false` | `true` 时没有 Content-Length 则 `-14`。数字 `0` 会被当成真 |
 | `save` / `save_file` / `filename` | 见第 10 节 | 无 | 落盘。优先 `save` |
 | `tls_mode` 等 | 见第 9 节 | | HTTPS |
@@ -629,7 +646,7 @@ AT 侧连接保持与自由会话见 [HTTPCONN](../../at/manual/http.md#10-athtt
 
 ## 8. 自定义头
 
-`opts.headers` 三种写法等价，最多 **32** 对。空 key 非法。值可以是 string 或 number（会转成字符串）。
+`opts.headers` 三种写法等价，最多 **32** 对，所有字段名、冒号和值合计最多 **4096 字节**。HTTP 自动添加的分隔空格和行尾不计入。空 key 非法。值可以是 string 或 number（会转成字符串）。
 
 ```lua
 { ["User-Agent"] = "doiot", ["Accept"] = "*/*" }
@@ -706,7 +723,7 @@ http.get(url, {
 | Lua 堆 | 文件有多大就占多大 | 只留下状态码、头、`saved` 小表 |
 | 读回数据 | 直接用 `body` | 按目标用 `ublob.open` / `fs:open` 等 **按块读** |
 
-落盘是 **覆盖写**。HTTP 仍会先把整份 body 收到 RAM，再一次性写入目标——不是边收边刷 Flash。`max_response_size` 仍然要够用。外挂盘适合「Lua 堆装不下当字符串、但 RAM 瞬时还能扛这次下载」的包；更大请自己用 Range 分片下。
+外挂 LittleFS 边接收边写临时文件，完整收到响应并关闭文件后原子替换目标。接收出错、超时或取消时会清理临时文件，目标原有内容仍可读取。内部 ublob 在响应完整后沿用现有压缩与配额规则，再原子替换。FlashDB KV 和时序库按整条记录写入。
 
 解析 `save` 失败时 **不会发起下载**。
 
@@ -803,7 +820,7 @@ http.request({
 
 缺 `path`、path 为空、过长：`-20`（`"save invalid param"`）。
 
-LittleFS **不会**按分区容量自动收紧 `max_response_size`，请自己设上限。写盘失败：无空间 `-21`，IO `-22`，内存 `-23`，其它 `-24`。
+LittleFS 流式下载可以通过 `max_response_size` 限制大小。替换已有文件时，分区需要能同时暂存旧文件和新文件。写盘失败会返回错误码 `-21`（无空间）、`-22`（IO）、`-23`（内存）或 `-24`（其他文件系统错误）。下载过程中卸载该分区会取消对应的写入。
 
 读：`fs:open(path, "r")` → `f:read(n)` → `f:close()`。每次从 Flash 抽一片，不要 `load` 整文件进字符串。示例：`http_file_lfs`（`flash.init` 挂整片，再 `download.run(flash.fs())`）。
 
@@ -908,8 +925,9 @@ KV 必须有非空 `key`。TS 没有文件名。`max_len` 为 0 的 TS：直接 
 | `-14` | `content-length required` | 这次请求要求 Content-Length，响应没给 |
 | `-15` | `response too large` | 超过 `max_response_size`；改上限或改 `save` 落盘 |
 | `-16` | `response output failed` | 响应输出失败 |
-| `-17` | `session busy` | 客户端被请求或上传占用 |
+| `-17` | `session busy` | 客户端被请求或上传占用，或 Lua HTTP 后台队列已满 |
 | `-18` | `origin mismatch` | 请求与客户端的协议、主机或有效端口不同 |
+| `-19` | `request headers too large` | 自定义请求头超过 4096 字节 |
 | 其它负值 | `http request failed` | 未单独翻译的底层码 |
 
 落盘错误从 **-20** 起（组 save 描述或写盘时）：
@@ -934,7 +952,10 @@ TLS 配置失败：`err_msg` 为 `"tls configure failed"`，码可能是 `-1`～
 
 | 资源 | 上限 | 说明 |
 | --- | --- | --- |
-| 自定义头 | 32 对 | |
+| `url` / `origin` 参数 | 1024 字节 | |
+| 请求路径和查询串 | 合计 2560 字节 | 包含开头的 `/` |
+| 自定义头 | 32 对，合计 4096 字节 | 字段名、冒号和值 |
+| 响应头块 | 4096 字节 | 包含状态行和末尾空行 |
 | `save` 名/路径/key | 95 字节 | 不含结尾 0 |
 | 默认超时 | 30 s / 30 s | 发送 / 接收 |
 | ublob | 与 ufs 共用 `usage().limit` | 只适合小文件 |
@@ -1119,3 +1140,4 @@ f:close()
 | 1.2.1 | 2026-10-16 | 补全 `http.encode` 的参数、四个调用等级和抛错文案 |
 | 1.3.0 | 2026-11-09 | 对应固件 1.4.3。新增 `http.upload` 的 POST/PUT chunked 上传、上传对象、取数回调、四返回值错误约定及资源上限 |
 | 1.4.0 | 2026-11-12 | 当前 SDK 新增长连接客户端、连接复用状态、上传租用、资源上限、断线与错误语义；AT 接口说明移至 AT 手册 |
+| 1.5.0 | 2026-11-19 | Lua 默认在 HTTP 网络等待期间让出协程，增加 `blocking` 配置 |

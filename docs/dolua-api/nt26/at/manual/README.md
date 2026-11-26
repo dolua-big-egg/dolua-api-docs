@@ -30,4 +30,4 @@
 | [rtu.md](rtu.md) | `RTUCONFIG` `DTUTASK` `DTUSTATE` `NETIO` `DTUHEART` `DTUREG` `DTUPSUP` `DTUPSDN` `RTUWRITE` `RTUWRITEQ` `RTUCTL` `RTUPSD` `DTUMSGHEAD` `CLDCFG` | 透传任务、路由、云配置策略 |
 | [script.md](script.md) | `SCRIPTCLEAR` `SCRIPTDEL` `SCRIPTCB` `SCRIPTBUNDLE` `SCRIPTDEPLOY` `SCRIPTFILE` `SCRIPTMANIFEST` `SCRIPTSELECT` `SCRIPTCONFIRM` `SCRIPTROLLBACK` | Lua 脚本包、删除与清空；[删除后重启恢复无脚本](script.md#33-删除后重启) |
 | [ota.md](ota.md) | `OTA` `MCUOTA` | 模组升级、MCU 槽位分片 |
-| [sys.md](sys.md) | `LOG` `PLOG` `FSINFO` `FSLIST` `HEAPINFO` `THREAD` `PMU` `TRNG` `DEVICECFG` `CFGID` `FACTORY` `ONLINEDBG` | 日志、文件系统、诊断、整机配置、恢复出厂 |
+| [sys.md](sys.md) | `LOG` `FSINFO` `FSLIST` `HEAPINFO` `THREAD` `PMU` `TRNG` `DEVICECFG` `CFGID` `FACTORY` `ONLINEDBG` | 日志、文件系统、诊断、整机配置、恢复出厂 |

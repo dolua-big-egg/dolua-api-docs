@@ -26,6 +26,7 @@ local lp = require("lp")
   - [7.3 `lp.islink`](#7-3-islink)
   - [7.4 `lp.wait_link` / `lp.wait_attach`](#7-4-wait-link)
   - [7.5 `lp.reg_netcb`](#7-5-reg-netcb)
+  - [`lp.reg_cellcb`](#reg-cellcb)
   - [7.6 `lp.vote_create`](#7-6-vote-create)
   - [7.7 `lp.config`](#7-7-config)
   - [7.8 `lp.simslot`](#7-8-simslot)
@@ -491,6 +492,34 @@ lp.reg_netcb(cb)
 
 - 成功：`true`
 - 失败：抛错（`main vm not found` / `register rt topic failed` / 类型错误）
+
+网管优先处理业务承载（CID 1）的上下线通知，并保留周期查询兜底。已有 `NET_ATTACHED` / `NET_DETACHED` 回调也会收到这些变化。
+
+### `lp.reg_cellcb(cb)` {#reg-cellcb}
+
+登记蜂窝异常回调。每个 VM 可以登记一个函数，重复登记会覆盖，`lp.reg_cellcb(nil)` 取消登记。成功返回 `true`。回调在本 VM 的事件循环执行，只接收登记后的事件。队列繁忙时，部分诊断事件可能省略，以给上下线通知预留空间。
+
+```lua
+local lp = require("lp")
+
+lp.reg_cellcb(function(ev)
+    print("cellular", ev.source, ev.event, ev.cause, ev.sim_slot, ev.cid)
+end)
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `source` | `nas`、`rrc`、`esm`、`cereg` 或 `netif` |
+| `event` | 该来源的原始事件号，各来源独立编号 |
+| `cause` | 原因码。协议栈未提供时为 `nil` |
+| `cause_type` | `cereg` 的原因码类型 |
+| `sim_slot` | SIM 槽位，从 1 开始 |
+| `cid` | 涉及的承载。无承载信息时为 `nil` |
+| `pci`、`earfcn` | `nas` 提供有效无线信息时返回 |
+| `tac`、`cell_id` | `cereg` 提供小区位置时返回 |
+
+`nas` 的事件号 0～1 表示注册或 TAU 期间 RRC 释放，2～5 表示注册、TAU、服务请求或离网请求无响应，6～8 表示注册、TAU 或服务请求被拒，9 表示网络侧离网，10 表示检测到异常小区，11 表示无服务。`rrc` 的建连失败事件号为 2，原因码 1 为 T300 超时，2 为网络拒绝，3 为接入限制，4 为小区重选中止。`esm` 事件号 0 表示网络发起承载释放，1 表示终端发起。`cereg` 返回注册状态，`netif` 返回网卡状态变化原因。
+
 
 ---
 
@@ -1357,6 +1386,7 @@ end
 | `lp.wait_link(ms)` | 超时毫秒 | boolean |
 | `lp.wait_attach(...)` | 与 `wait_link` 相同 | boolean |
 | `lp.reg_netcb(cb)` | 1 个函数 | `true` / 抛错 |
+| `lp.reg_cellcb(cb)` | 函数或 `nil` | `true` / 抛错 |
 | `lp.vote_create()` | 全默认 | userdata 或 `nil, err` |
 | `lp.vote_create({...})` | 表，字段均可选 | 同上 |
 | `lp.vote_create(mode[, keys[, delay]])` | 位置参 | 同上 |
