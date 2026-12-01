@@ -34,6 +34,8 @@
 | [iic/iic_ssd1306](peripherals/iic/iic_ssd1306) | [i2c](../../docs/dolua-api/nt26/api/peripherals/i2c.md)（纯 Lua SSD1306，不用 lcd） |
 | [iic/soft_iic_aht20](peripherals/iic/soft_iic_aht20) | [soft_i2c](../../docs/dolua-api/nt26/api/peripherals/soft_i2c.md) |
 | [pwm/…](peripherals/pwm) | [pwm](../../docs/dolua-api/nt26/api/peripherals/pwm.md) |
+| [capture/ir](peripherals/capture/ir)、[ev1527](peripherals/capture/ev1527) | [capture](../../docs/dolua-api/nt26/api/peripherals/capture.md) |
+| [onewire](peripherals/onewire) | [onewire](../../docs/dolua-api/nt26/api/peripherals/onewire.md) |
 
 ## network — 网络
 

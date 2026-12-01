@@ -1,6 +1,6 @@
 # capture
 
-**文档版本** `1.0.3`
+**文档版本** `1.0.4`
 
 占用一路 TIMER 和一颗引脚，把数字信号的边沿记成时间戳。`start` 持续分批回调，`read` 可先输出时序，再返回一次采集的样本。协议解析留在 Lua。
 
@@ -391,7 +391,7 @@ local us = dt * 1000000 / meta.clk_hz
 
 红外接收头解 NEC：[`examples/nt26/peripherals/capture/ir`](../../../../../examples/nt26/peripherals/capture/ir)。DATA 接 PIN22，TIMER0，26 MHz 双边沿。回调只投递，状态机在工作协程里。
 
-433 / EV1527 用同一套 `open` / `start`。把 `idle_ms` 调到比同步低电平更长（常见 30），`threshold` 大约一帧的边沿数（常见 64）。解析仍在 Lua 状态机里完成。
+433 接收头按 EV1527 解出 20 位码号和 4 位按键：[`examples/nt26/peripherals/capture/ev1527`](../../../../../examples/nt26/peripherals/capture/ev1527)。DATA 接 PIN22，TIMER0，26 MHz 双边沿，`idle_ms = 30`，`threshold = 64`。同步低电平比帧内其它间隙都长，`idle_ms` 要比它更长。
 
 ---
 
@@ -403,3 +403,4 @@ local us = dt * 1000000 / meta.clk_hz
 | 1.0.1 | 2026-11-24 | 写明 `start` 之后无法休眠，要休眠需 `stop` 或 `close` |
 | 1.0.2 | 2026-11-24 | 更正：启动后所有休眠态都进不去，不只是 sleep1 |
 | 1.0.3 | 2026-11-26 | 补全一次性 `read`、DHT11 调用示例、输入上下拉、错误返回和资源生命周期 |
+| 1.0.4 | 2026-11-30 | 完整示例补上 433 / EV1527 读码 |

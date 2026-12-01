@@ -1,6 +1,6 @@
 # onewire
 
-**文档版本** `1.0.2`
+**文档版本** `1.0.3`
 
 硬件 1-Wire 主机，标准速率。占芯片里那一路 1-Wire 控制器和一颗能复用成 `ONEW` 的脚。`open` 返回总线对象，方法在对象上。全机同时只能有一个对象，第二路 `open` 得到 `onewire busy`。协议留在脚本里：复位、发字节、收字节。这是 DS18B20、DS2431 那套 Dallas 单总线，不是 DHT11。
 
@@ -195,7 +195,9 @@ bus:write("\xCC\x44")    -- 一串字节，长度 1～128
 
 ## 7. 示例
 
-一根 DS18B20 接 PIN 23。总线上只有这一个器件，所以用 Skip ROM。`0x44` 是开始转换，`0xBE` 是读暂存器。12 位转换要等够 750 ms。
+完整例程：[`examples/nt26/peripherals/onewire`](../../../../../examples/nt26/peripherals/onewire)。一根 DS18B20 接 PIN 23，每 2 秒读一次，校验通过再换算温度。
+
+下面是同一次读取的骨架。总线上只有这一个器件，所以用 Skip ROM。`0x44` 是开始转换，`0xBE` 是读暂存器。12 位转换要等够 750 ms。
 
 ```lua
 local rt = require("rt")
@@ -262,3 +264,4 @@ end
 | --- | --- | --- |
 | 1.0.0 | 2026-11-25 | 开放硬件 1-Wire：`open` 返回对象，方法为 `reset` / `write` / `read` / `write_bit` / `close` |
 | 1.0.2 | 2026-11-25 | 写明全机同时只有一个对象。接口仍是对象，不是模块函数 |
+| 1.0.3 | 2026-12-01 | 补上 DS18B20 例程 `examples/nt26/peripherals/onewire` |

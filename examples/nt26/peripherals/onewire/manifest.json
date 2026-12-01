@@ -1,0 +1,36 @@
+{
+  "id": "onewire_ds18b20",
+  "name": "DS18B20 读温度",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "低",
+  "tags": [
+    "onewire",
+    "ds18b20"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": null,
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "onewire",
+      "log",
+      "rt"
+    ],
+    "pins": [
+      "PIN23"
+    ],
+    "peripherals": [
+      "ONEW"
+    ],
+    "controllers": [],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "用硬件 1-Wire 读一颗 DS18B20。数据脚接 PIN23，外接 4.7kΩ 上拉。Skip ROM 转换后读暂存器，校验通过再换算温度。\n"
+}

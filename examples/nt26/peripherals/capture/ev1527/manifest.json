@@ -1,0 +1,35 @@
+{
+  "id": "ev1527",
+  "name": "433 EV1527 读码",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "低",
+  "tags": [
+    "capture",
+    "433",
+    "ev1527"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": null,
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "capture",
+      "log",
+      "rt"
+    ],
+    "pins": [],
+    "peripherals": [],
+    "controllers": [
+      "TIMER0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "用 capture 抓 433 接收头解调脚，按 EV1527 解出 20 位码号和 4 位按键。DATA 接 PIN22，TIMER0，26 MHz 双边沿。\n"
+}

@@ -122,7 +122,7 @@ AT+CGACT
 OK
 ```
 
-`<state>`：`1` 已激活，`0` 未激活或读失败。本指令不能激活/去激活 PDP。
+`<state>` 为 `1` 时表示 CID 1 已激活，为 `0` 时表示 CID 1 未激活或查询结果里没有有效的 CID 1。读取失败时返回 `ERROR`。本指令仅用于查询。
 
 ---
 
@@ -187,7 +187,7 @@ OK
 
 ## 8. AT+ISLINK {#8-atislink}
 
-固件 **1.4.3** 修复漫游注册成功仍被判为掉线的问题：`CEREG=1`（本地）或 `CEREG=5`（漫游），且默认 CID=1 的 PDP 已激活时返回 1。网络管理与自动切卡也使用此判断；只有注册成功、PDP 尚未激活时仍返回 0。Lua `info.islink()` 直接读取 PDP 状态，见 [info](../../api/module/info.md)。
+固件 **1.4.3** 起，`CEREG=1`（本地）或 `CEREG=5`（漫游），且 CID 1 的 PDP 已激活时返回 `1`。网络管理在这两项通过后还会检查默认网口，查询失败后等待 500 ms 重查一次。Lua `info.islink()` 直接读取 PDP 状态。 [Lua info 模块](../../api/module/info.md)
 
 ```lua
 AT+ISLINK
@@ -196,7 +196,7 @@ AT+ISLINK
 OK
 ```
 
-`1`：数据链路可用（可以发 Socket/HTTP 等）。`0`：不可用或查询失败。总是 `OK`。
+`1` 表示已驻网且 CID 1 已激活。成功查到未驻网或 CID 1 未激活时返回 `0`，任一项即可确认离线。查询失败且无法确认离线时返回 `ERROR`。
 
 ---
 
@@ -334,7 +334,8 @@ OK
 
 | 风格 | 指令 |
 | --- | --- |
-| 未知值仍 `OK` | `CSQ`（99,99）、`CEREG`（0）、`CGACT`/`ISLINK`（0） |
+| 未知值仍 `OK` | `CSQ`（99,99）、`CEREG`（0） |
+| 查询失败返回 `ERROR` | `CGACT`、`ISLINK` |
 | CME 140 | `MCC`、`MNC`、`CGI` 小区未就绪 |
 | CME 105 | `CGI` 参数不是 `1` |
 | `+TIME: 0` + `ERROR` | `TIME` 非法格式选择 |
