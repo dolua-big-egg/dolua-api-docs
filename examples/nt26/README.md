@@ -35,7 +35,7 @@
 | [iic/soft_iic_aht20](peripherals/iic/soft_iic_aht20) | [soft_i2c](../../docs/dolua-api/nt26/api/peripherals/soft_i2c.md) |
 | [pwm/…](peripherals/pwm) | [pwm](../../docs/dolua-api/nt26/api/peripherals/pwm.md) |
 | [capture/ir](peripherals/capture/ir)、[ev1527](peripherals/capture/ev1527) | [capture](../../docs/dolua-api/nt26/api/peripherals/capture.md) |
-| [onewire](peripherals/onewire) | [onewire](../../docs/dolua-api/nt26/api/peripherals/onewire.md) |
+| [onewire/ds18b20](peripherals/onewire/ds18b20)、[ds18b20_capture](peripherals/onewire/ds18b20_capture) | [onewire](../../docs/dolua-api/nt26/api/peripherals/onewire.md)、[capture](../../docs/dolua-api/nt26/api/peripherals/capture.md) |
 
 ## network — 网络
 

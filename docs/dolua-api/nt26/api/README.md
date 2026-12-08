@@ -13,7 +13,7 @@
 | soft_i2c | [soft_i2c.md](peripherals/soft_i2c.md) | [soft_iic_aht20](../../../../examples/nt26/peripherals/iic/soft_iic_aht20) |
 | pwm | [pwm.md](peripherals/pwm.md) | [pins](../../../../examples/nt26/peripherals/pwm/pins)、[timer](../../../../examples/nt26/peripherals/pwm/timer)、[apwm](../../../../examples/nt26/peripherals/pwm/apwm)、[timer_mhz](../../../../examples/nt26/peripherals/pwm/timer_mhz)、[timer_comp](../../../../examples/nt26/peripherals/pwm/timer_comp) |
 | capture | [capture.md](peripherals/capture.md) | [ir](../../../../examples/nt26/peripherals/capture/ir)、[ev1527](../../../../examples/nt26/peripherals/capture/ev1527) |
-| onewire | [onewire.md](peripherals/onewire.md) | [onewire](../../../../examples/nt26/peripherals/onewire) |
+| onewire | [onewire.md](peripherals/onewire.md) | [ds18b20](../../../../examples/nt26/peripherals/onewire/ds18b20) |
 | adc | [adc.md](peripherals/adc.md) | 无单独工程，见文档内示例 |
 | charge | [charge.md](peripherals/charge.md) | [charge_api](../../../../examples/nt26/module/charge/charge_api) |
 

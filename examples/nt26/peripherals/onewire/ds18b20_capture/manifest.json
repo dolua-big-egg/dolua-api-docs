@@ -1,0 +1,25 @@
+{
+  "id": "onewire_ds18b20_capture",
+  "name": "DS18B20 应答捕获和温度读取",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "低",
+  "tags": ["onewire", "ds18b20", "capture"],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": null,
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": ["capture", "log", "onewire", "rt"],
+    "pins": ["PIN23"],
+    "peripherals": ["ONEW"],
+    "controllers": ["TIMER0"],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "DS18B20 采用 3.3 V 外供电，DQ 接 PIN23 并外接 4.7 kΩ 上拉。每轮用 capture:read 发复位并打印应答时序，释放引脚后用硬件 onewire 转换、校验并打印温度，等待 2 秒后开始下一轮。"
+}

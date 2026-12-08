@@ -393,6 +393,8 @@ local us = dt * 1000000 / meta.clk_hz
 
 433 接收头按 EV1527 解出 20 位码号和 4 位按键：[`examples/nt26/peripherals/capture/ev1527`](../../../../../examples/nt26/peripherals/capture/ev1527)。DATA 接 PIN22，TIMER0，26 MHz 双边沿，`idle_ms = 30`，`threshold = 64`。同步低电平比帧内其它间隙都长，`idle_ms` 要比它更长。
 
+[DS18B20 应答捕获和温度读取](../../../../../examples/nt26/peripherals/onewire/ds18b20_capture)用 `read` 在 PIN23 上先发复位、再记录主机释放和传感器应答的三个边沿。接线沿用外供电和 4.7 kΩ 上拉。`capture` 关闭并释放引脚后，硬件 `onewire` 在同一脚完成温度转换和读取，校验通过后打印温度。每轮结束后等待 2 秒再抓取。`tx` 的段结束受 RTOS 调度影响，适合这里的复位脉冲。
+
 ---
 
 ## 修订记录
