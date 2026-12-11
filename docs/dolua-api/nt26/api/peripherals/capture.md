@@ -1,8 +1,8 @@
 # capture
 
-**文档版本** `1.0.4`
+**文档版本** `1.0.5`
 
-占用一路 TIMER 和一颗引脚，把数字信号的边沿记成时间戳。`start` 持续分批回调，`read` 可先输出时序，再返回一次采集的样本。协议解析留在 Lua。
+占用一路 TIMER 和一颗引脚，把数字信号的边沿记成时间戳。`start` 支持按缓冲分批回调或按触发规则收帧，`read` 可先输出时序，再返回一次采集的样本。协议解析留在 Lua。
 
 ```lua
 local capture = require("capture")
@@ -23,6 +23,7 @@ local capture = require("capture")
 - [5. 常量与枚举](#5-常量与枚举)
 - [6. 模块函数](#6-模块函数)
   - [6.1 `capture.open`](#6-1-open)
+  - [6.2 `cfg.trigger`](#6-2-trigger)
 - [7. 对象方法](#7-对象方法)
   - [7.1 `obj:start`](#7-1-start)
   - [7.2 `obj:stop`](#7-2-stop)
@@ -44,9 +45,9 @@ local capture = require("capture")
 所以捕获分成两段：
 
 1. **底层录制。** 中断里只把这一次的计数值和边沿写入环形缓冲。
-2. **按批回调。** 凑满 `threshold` 个点，或静默达到 `idle_ms`，或调用 `stop`，才把这一批交给 Lua。每秒最多投递 `max_posts` 批。超过这个次数，这一批直接丢掉，不回调。
+2. **工作线程处理。** 普通模式按 `threshold`、`idle_ms` 或 `stop` 分批。触发模式先匹配前导脉宽，再按点数或静默边界收帧。两种模式都按 `max_posts` 限速。
 
-脚本侧用状态机接着解。一次回调往往不是一整帧，帧可能拆在两批里，也可能一批里有两帧。同一轮 `session` 里要记住上一个边沿；`session` 变了，或 `lost_before` / `lost_after` 非 0，先把半帧丢掉再继续。
+普通模式下，帧可能跨批，Lua 可用 `session` 和丢点字段保持解码状态。触发模式下，每批从匹配的前导开始，前导未匹配或收帧失败的边沿由工作线程丢弃。两种模式都在中断里记录原始边沿。
 
 回调里只做投递（例如 `rt.mbox_send`），不要 `rt.delay`，也不要在回调里跑完整套解码。
 
@@ -59,10 +60,10 @@ local capture = require("capture")
 | 场景 | 信号 | 建议 |
 | --- | --- | --- |
 | 红外 NEC | 接收头 DATA，空闲为高。引导低电平约 9 ms，位脉冲约 0.56 ms | `CLK_26M`，`EDGE_BOTH`，`queue_size = 512`，`threshold = 128`，`idle_ms = 15` |
-| 433 / EV1527 | 接收头 DATA。短脉冲约 200～500 µs，同步低电平约 10～15 ms | `CLK_26M`，`EDGE_BOTH`，`queue_size = 512`，`threshold = 64`，`idle_ms = 30` |
+| 433 / EV1527 | 接收头 DATA。短脉冲约 200～500 µs，同步低电平约 10～15 ms | `CLK_26M`，`EDGE_BOTH`，`queue_size = 512`，用 `trigger` 匹配同步头并采集 48 个后续边沿 |
 | DHT11 | 单线双向，主机先发起始脉冲 | [`obj:read`](#7-5-read)，输出起始时序后，从首个下降沿开始采集 |
 
-`idle_ms` 要长过这种码**帧内部**最长的一段无沿时间，否则一帧会被从同步间隙或引导码中间切开。松手之后的静默用来收尾。按住不放时，底层会按 `threshold` 持续把下一批送上来。
+普通模式的 `idle_ms` 应长于协议帧内的最大边沿间隔，以免在同步间隙或引导码中间切包。触发模式可选择按点数结束，适合空闲时也一直有边沿的 433 接收头。
 
 `CLK_40K` 一拍 25 µs，只适合脉宽更宽、容错更大的场合。红外和 EV1527 用 `CLK_26M`。
 
@@ -118,9 +119,9 @@ assert(input:start({ idle_ms = 15, max_posts = 16 }))
 └────────────────────────────┬─────────────────────────────┘
                              │ 每批一次，每秒最多 max_posts 次
 ┌────────────────────────────▼─────────────────────────────┐
-│  环形缓冲                                                 │
-│  满 threshold、静默 idle_ms、或 stop 时切出一批            │
-│  每批最多 threshold 个点                                  │
+│  捕获线程读取环形缓冲                                     │
+│  普通模式按 threshold、idle_ms 或 stop 分批                │
+│  触发模式匹配前导并按规则收完一帧                          │
 │  超过每秒配额，或两个交付块都还没被取走：丢掉，不回调       │
 └────────────────────────────┬─────────────────────────────┘
                              │ 每个沿写一次
@@ -186,7 +187,8 @@ capture.open(capture.INPUT_PDDR, id, cfg)
 | --- | --- | --- | --- | --- |
 | `timer` | integer | 无，必填 | 0～3 | 手动指定 TIMER。和 `pwm` 的 `MODE_TIMER` 互斥 |
 | `queue_size` | integer | 无，必填 | 256～2048 | 环形缓冲能存多少个边沿 |
-| `threshold` | integer | 使用 `start` 时必填 | 1～`queue_size` | 满多少个点切一批。每批最多这么多个点 |
+| `threshold` | integer | 普通模式使用 `start` 时必填，触发模式默认 `32` | 1～`queue_size` | 普通模式的切包阈值。触发模式中用于唤醒工作线程，帧长度由 `trigger` 决定 |
+| `trigger` | table | 无 | 见 [6.2](#6-2-trigger) | 可选前导匹配和收帧规则。要求 `cb` 和 `EDGE_BOTH` |
 | `cb` | function | 使用 `start` 时必填 | — | `cb(points, meta)`，见 [第 8 节](#8-回调-cbpoints-meta) |
 | `clk` | integer | `CLK_26M` | 见 [5.2](#5-2-时钟cfgclk) | 计数时钟 |
 | `edge` | integer | `EDGE_BOTH` | 见 [5.3](#5-3-边沿cfgedge) | 记录哪些沿 |
@@ -195,6 +197,38 @@ capture.open(capture.INPUT_PDDR, id, cfg)
 成功：userdata。失败：`nil, err`。类型不对、缺必填、数字越界、`cb` 不是函数：抛错。
 
 同一颗脚再 `open`，或这路 TIMER 已被捕获 / 硬件 PWM 占用：`nil, "timer or pin busy"` 或 `nil, "pin busy"`。四路对象都在用：`nil, "capture busy"`。
+
+### 6.2 `cfg.trigger` {#6-2-trigger}
+
+在 `open` 时固定规则，并按 `max_points` 预分配一个采集块和两个交付块。调用 `start` 后持续搜索前导。一次采集完成或放弃后立即继续搜索，收尾边沿可同时作为下一帧的第一个边沿。
+
+```lua
+trigger = {
+    prefix = {
+        { level = 1, min_us = 160, max_us = 750 },
+        { level = 0, min_us = 7000, max_us = 18000 },
+    },
+    finish = { after_edges = 48 },
+    pulse = { min_us = 140, max_us = 2000 },
+    max_gap_us = 3000,
+    timeout_us = 60000,
+}
+```
+
+时间参数使用整微秒，正数范围为 1～20,000,000。脉宽上下限包含端点，实际以 TIMER 计数为准。
+
+| 键 | 说明 |
+| --- | --- |
+| `prefix` | 1～8 个连续的完整脉冲，电平必须交替。每项给 `level`（`1` 为高、`0` 为低）、`min_us`、`max_us`。匹配 N 段需要 N+1 个边沿，前导边沿也会返回给 Lua |
+| `finish.after_edges` | 匹配前导之后，再录这么多个边沿便完成，`meta.reason = "count"`。默认 `0`，关闭按点数结束 |
+| `finish.idle_us` | 前导之后，连续这么久没有新边沿时尝试结束，`meta.reason = "idle"`。默认 `0`。两种结束条件至少启用一种 |
+| `finish.min_edges` | 允许以静默结束所需的最少后续边沿数，默认 `0`。达到静默时间时点数未达标会放弃该帧。启用 `after_edges` 时须小于它 |
+| `pulse` | 可选。用同一组 `min_us`、`max_us` 检查前导之后每一段完成的高低脉冲。静默结束时，末尾尚未结束的电平不计为脉冲 |
+| `max_gap_us` | 前导之后相邻边沿的间隔达到此值时放弃该帧，默认 `0`（关闭）。启用时须大于 `finish.idle_us` |
+| `timeout_us` | 必填。自前导匹配完成起计算，达到时放弃该帧。须大于 `finish.idle_us` |
+| `max_points` | 单帧总边沿上限，包含前导。须能容纳启用的结束点数，且不超过 `queue_size`。启用 `after_edges` 时默认等于前导点数加 `after_edges`，否则默认为 `queue_size`。超过上限仍未满足结束条件时放弃该帧 |
+
+同时启用两种结束条件时，按边沿时间戳判断哪个条件先到。超时与静默同时到达时，超时优先。边沿存储溢出时丢弃跨断点的候选帧，下一次成功投递会报告丢点。前导未命中的杂波和规则淘汰的候选都不消耗 `max_posts` 配额。触发规则只对 `start` 生效。
 
 ---
 
@@ -215,7 +249,7 @@ obj:start({ idle_ms = 15, max_posts = 16 })
 
 | 键 | 类型 | 默认 | 范围 | 说明 |
 | --- | --- | --- | --- | --- |
-| `idle_ms` | integer | `15` | 0～1000 | 多久没有新边沿就切出当前缓冲。`0` 关闭静默切包 |
+| `idle_ms` | integer | `15` | 0～1000 | 普通模式下多久没有新边沿就切包，`0` 关闭。触发模式按 `trigger.finish.idle_us` 收尾 |
 | `max_posts` | integer | `16` | 1～16 | 这一秒最多投递多少批。用完后新的一批丢掉，不回调 |
 
 实例正在采集时返回 `nil, "already running"`。对象已关闭时返回 `nil, "capture already closed"`。`open` 时未提供回调则返回 `nil, "start requires cb"`。成功返回 `true`。
@@ -226,9 +260,9 @@ obj:start({ idle_ms = 15, max_posts = 16 })
 
 停止记边沿。脚、TIMER 和缓冲都还在，可以再 `start`。
 
-缓冲里剩下的点按当时的 `max_posts` 配额尝试投递，`meta.reason` 为 `"stop"`。尾包仍是异步回调，`stop` 返回时回调未必已经执行。
+普通模式按当时的 `max_posts` 配额尝试投递缓冲里的剩余点，尾包的 `meta.reason` 为 `"stop"`。触发模式处理已入队的边沿，投递已经满足结束条件的帧，并丢弃未完成的候选。投递仍是异步的。
 
-成功：`true, flushed`。`flushed == true` 表示剩下的点都已投出，或本来就没有剩余。配额不够、交付块用尽时 `flushed == false`，那些点被丢掉。已 `close` 时返回 `true, true`。
+成功返回 `true, flushed`。`flushed` 表示停止时所有待投递批次都提交成功，也包括没有待投递批次的情况。已 `close` 时返回 `true, true`。
 
 ### 7.3 `obj:close()` {#7-3-close}
 
@@ -251,8 +285,9 @@ obj:start({ idle_ms = 15, max_posts = 16 })
 | `queue_size` / `threshold` / `idle_ms` / `max_posts` | 当前参数 |
 | `queued` | 缓冲里还没切出去的点数 |
 | `posts` | 本轮已成功投递的批次数 |
-| `dropped_posts` | 本轮因配额或交付块用尽而丢掉的批次数 |
-| `dropped_points` | 本轮丢掉的点数（含缓冲溢出） |
+| `dropped_posts` | 本轮因配额、交付块不足或运行时投递失败而丢掉的批次数 |
+| `dropped_points` | 本轮因溢出或投递失败丢掉的点数 |
+| `trigger_hits` / `trigger_rejected` | 触发模式的前导命中数和命中后因收帧失败而放弃的候选数。用于区分没匹配到前导和前导之后收不全 |
 | `session` | 本轮编号。尚未 `start` 或 `read` 时为 0 |
 
 ### 7.5 `obj:read([opts])` {#7-5-read}
@@ -311,13 +346,13 @@ local dt = (curr.tick - prev.tick) & 0xffffffff
 local us = dt * 1000000 / meta.clk_hz
 ```
 
-计数会回绕，必须按无符号 32 位相减。同一 `session` 里，上一批的最后一个点要留到下一批接着算。
+计数会回绕，必须按无符号 32 位相减。普通模式同一 `session` 的连续批次间，可保留上一批的最后一个点继续计算。触发模式每批独立使用。
 
 `meta`：
 
 | 字段 | 说明 |
 | --- | --- |
-| `reason` | `"threshold"` 满阈值，`"idle"` 静默切包，`"stop"` 停止时的尾巴，`"overflow"` 缓冲曾溢出后把断点前的点送出 |
+| `reason` | `"threshold"` 满阈值，`"idle"` 静默结束，`"stop"` 停止时的尾包，`"overflow"` 普通模式下溢出前的剩余点，`"count"` 触发模式录够后续边沿 |
 | `clk_hz` | 本批使用的计数频率 |
 | `session` | 本轮编号 |
 | `seq` | 本轮成功投递的序号，从 1 起 |
@@ -325,7 +360,7 @@ local us = dt * 1000000 / meta.clk_hz
 | `lost_after` | 紧跟这一批之后丢掉的点数。本批可以解，解完再重置 |
 | `dropped` | `lost_before + lost_after` |
 
-每批长度不超过 `threshold`。帧从哪里切开由脚本看脉宽，不由这一批的边界决定。
+普通模式每批最多 `threshold` 个点，帧边界由脚本解析。触发模式每批最多 `trigger.max_points` 个点，从前导首沿开始，到最后一个采集边沿结束。
 
 回调抛错会记录日志。如果 Lua 未能构造这批回调参数，丢点数会计入后续批次的 `lost_before`。
 
@@ -351,8 +386,9 @@ local us = dt * 1000000 / meta.clk_hz
 | `pin busy` | 这颗脚已是捕获输入，或 GPIO 占用失败 |
 | `timer or pin busy` | 指定的 TIMER 已被捕获或硬件 PWM 占用，或脚已被占 |
 | `capture busy` | 四路捕获对象都还没 `close` |
-| `capture out of memory` | 环形缓冲分配失败 |
+| `capture out of memory` | 捕获缓冲或触发状态分配失败 |
 | `capture clock failed` | 时钟没配上 |
+| `trigger timing outside clock resolution` | 脉宽范围内没有可表示的计数，或静默时间与放弃条件的间隔小于时钟分辨率 |
 | `capture runtime unavailable` | 捕获线程或虚拟机上下文没有就绪 |
 | `clk unsupported` | 这颗芯片没有 `CLK_102M` |
 | `capture already closed` | 对象已 `close` 后调用 `start` 或 `read` |
@@ -374,7 +410,7 @@ local us = dt * 1000000 / meta.clk_hz
 | 捕获对象 | **4** 路，对应 TIMER0～TIMER3 |
 | 与 PWM | 同一路 TIMER 不能同时 `MODE_TIMER` 出波 |
 | `queue_size` | 256～2048 |
-| 每批点数 | 不超过 `threshold` |
+| 每批点数 | 普通模式最多 `threshold`，触发模式最多 `trigger.max_points` |
 | 持续采集的交付块 | 每路 **2** 块。两块都还在队列里时，新的一批丢掉 |
 | `max_posts` | 持续采集时每路每秒 1～16 次投递 |
 | `read` 的点数 | 不超过 `max_points`，默认等于 `queue_size`。完成时一次返回 |
@@ -389,9 +425,13 @@ local us = dt * 1000000 / meta.clk_hz
 
 ## 11. 完整示例
 
+[方波频率和占空比测量](../../../../../examples/nt26/peripherals/capture/square_wave)将普通 IO 域设为 3.3 V，在 PIN23（GPIO2）接入方波。触发规则每次交付一个完整周期的三个边沿，Lua 回调更新频率和高电平占空比，主协程每秒打印一次。默认接受 1 µs～1 s 的高、低脉冲，连续 3 秒没有有效周期时显示等待信号。
+
 红外接收头解 NEC：[`examples/nt26/peripherals/capture/ir`](../../../../../examples/nt26/peripherals/capture/ir)。DATA 接 PIN22，TIMER0，26 MHz 双边沿。回调只投递，状态机在工作协程里。
 
-433 接收头按 EV1527 解出 20 位码号和 4 位按键：[`examples/nt26/peripherals/capture/ev1527`](../../../../../examples/nt26/peripherals/capture/ev1527)。DATA 接 PIN22，TIMER0，26 MHz 双边沿，`idle_ms = 30`，`threshold = 64`。同步低电平比帧内其它间隙都长，`idle_ms` 要比它更长。
+[`examples/nt26/peripherals/capture/ev1527`](../../../../../examples/nt26/peripherals/capture/ev1527) 从 433 接收头的 DATA 解出 20 位码号和 4 位按键。示例将普通 IO 域设置为 3.3 V，DATA 接 PIN23（GPIO2），使用内部下拉、TIMER0 和 26 MHz 双边沿捕获。使用时需确认 PIN23 未被 UART1 硬件流控或其他外设占用。C 层先匹配同步头，检查帧内脉宽，录到 48 个后续沿才交给 Lua 检查位编码。
+
+EV1527 示例在 Lua 层默认启用 200 ms 防抖。同一码号、同一按键的相邻有效帧间隔小于 200 ms 时，重复帧不会打印。换键或换遥控器会立即报告。将示例中的 `DEBOUNCE_MS` 设为 `0` 可关闭。
 
 [DS18B20 应答捕获和温度读取](../../../../../examples/nt26/peripherals/onewire/ds18b20_capture)用 `read` 在 PIN23 上先发复位、再记录主机释放和传感器应答的三个边沿。接线沿用外供电和 4.7 kΩ 上拉。`capture` 关闭并释放引脚后，硬件 `onewire` 在同一脚完成温度转换和读取，校验通过后打印温度。每轮结束后等待 2 秒再抓取。`tx` 的段结束受 RTOS 调度影响，适合这里的复位脉冲。
 
@@ -406,3 +446,4 @@ local us = dt * 1000000 / meta.clk_hz
 | 1.0.2 | 2026-11-24 | 更正：启动后所有休眠态都进不去，不只是 sleep1 |
 | 1.0.3 | 2026-11-26 | 补全一次性 `read`、DHT11 调用示例、输入上下拉、错误返回和资源生命周期 |
 | 1.0.4 | 2026-11-30 | 完整示例补上 433 / EV1527 读码 |
+| 1.0.5 | 2026-12-11 | 增加可选触发采集规则，EV1527 示例启用前导过滤和按点数收帧 |

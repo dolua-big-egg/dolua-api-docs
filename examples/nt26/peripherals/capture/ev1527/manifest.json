@@ -19,6 +19,7 @@
   "requires": {
     "libs": [
       "capture",
+      "info",
       "log",
       "rt"
     ],
@@ -31,5 +32,5 @@
     "network": false
   },
   "readme": "",
-  "description": "用 capture 抓 433 接收头解调脚，按 EV1527 解出 20 位码号和 4 位按键。DATA 接 PIN22，TIMER0，26 MHz 双边沿。\n"
+  "description": "用 capture 抓 433 接收头解调脚，按 EV1527 解出 20 位码号和 4 位按键。DATA 接 PIN23（GPIO2），TIMER0，26 MHz 双边沿。\n"
 }

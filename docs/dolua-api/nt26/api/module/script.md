@@ -1,10 +1,8 @@
 # script
 
-**文档版本** `1.2.0`
+**文档版本** `1.3.0`
 
-纯函数模块。查询当前正在跑的脚本副本（boot bundle），以及清单。底层按 A/B 两槽设计，**当前产品配置未启用双槽切换**（本版本可用空间偏紧；日后 8+8 / CAT4 才可能打开），见 [doLua 核心 · 运行](../../../../dolua-core/runtime.md#2-脚本副本a--b-两槽)。
-
-没有对象、没有回调。失败一律 **抛错**。
+查询当前运行的脚本副本（boot bundle）、清单和云端更新。底层按 A/B 两槽设计，**当前产品配置未启用双槽切换**（本版本可用空间偏紧；日后 8+8 / CAT4 才可能打开），见 [doLua 核心 · 运行](../../../../dolua-core/runtime.md#2-脚本副本a--b-两槽)。
 
 ```lua
 local script = require("script")
@@ -28,6 +26,10 @@ local script = require("script")
   - [6.2 `script.confirm`](#6-2-confirm)
   - [6.3 `script.switch`（预留，勿用）](#6-3-switch)
   - [6.4 `script.rollback`（预留，勿用）](#6-4-rollback)
+  - [6.5 `script.boot_pull_done`](#6-5-boot-pull-done)
+  - [6.6 `script.on_config_done`](#6-6-on-config-done)
+  - [6.7 `script.server_version`](#6-7-server-version)
+  - [6.8 `script.request_update`](#6-8-request-update)
 - [7. `info` 返回表](#7-info-返回表)
 - [8. trial 与确认](#8-trial-与确认)
 - [9. 错误与返回约定](#9-错误与返回约定)
@@ -49,6 +51,10 @@ local script = require("script")
 | 当前这份脚本的版本 | `script.info()` | 可用 |
 | 看某一槽清单 | `script.info("A")` / `script.info("B")` | 可查询；不要据此做切槽 |
 | trial 跑通，升成正式副本 | `script.confirm()` | 切槽未启用时不要当升级路径 |
+| 开机脚本拉取结束后再休眠 | `script.boot_pull_done()` | 可用 |
+| 接收配置拉取结束事件 | `script.on_config_done(fn)` | 支持注册时补发 |
+| 查询云端脚本的文件名和版本 | `script.server_version([imei])` | 使用单字节 Range 请求 |
+| 主动拉取配置和脚本 | `script.request_update()` | 可用 |
 
 `confirm` 只改副本状态，**不会立刻重启**。trial 由下载/AT 选槽进入；脚本侧只负责跑起来之后 `confirm`。当前配置下不要走这条路径。
 
@@ -87,7 +93,7 @@ local script = require("script")
 
 ## 3. 阻塞语义
 
-`info` / `confirm` 都是同步读写状态，不让出协程。没有后台任务、没有本模块回调。
+`server_version` 让出调用协程，网络请求由配置加载线程处理。`request_update` 入队后立即返回。`on_config_done` 的回调在 Lua VM 线程执行，回调本身不能让出，可用 `rt.task_start` 启动需要等待的业务。
 
 不要调用 `switch` / `rollback`。
 
@@ -195,6 +201,55 @@ end
 
 ---
 
+### 6.5 `script.boot_pull_done()` {#6-5-boot-pull-done}
+
+返回本次开机的首次驻网脚本拉取是否已结束。等待驻网、排队、拉取中或固件正在等待更新复位时返回 `false`。没有新包、跳过或重试用尽后返回 `true`。关闭开机拉取时，初始化完成后直接返回 `true`。
+
+这个值表示阶段已结束。拉取并应用更新成功时设备自动复位，此时旧脚本应继续等复位。复位后的新一轮开机重新判断。定时任务和手动请求各自运行，不重置这个值。
+
+```lua
+local script = require("script")
+local rt = require("rt")
+
+while not script.boot_pull_done() do
+    rt.delay(200)
+end
+-- 在这里继续休眠流程
+```
+
+### 6.6 `script.on_config_done(fn)` {#6-6-on-config-done}
+
+注册无参回调 `fn()`，返回 `true`。开机、定时或手动更新的配置阶段结束时调用。若拉取跳过或失败，只要该轮进入了配置阶段，也会回调。注册前若已结束一轮或多轮，注册调用返回前补发最近一次。新注册覆盖本 VM 的旧回调，传 `nil` 取消。
+
+配置阶段结束后才进入脚本包阶段。业务若需要等开机脚本拉取结束，可以继续检查 `script.boot_pull_done()`。
+
+### 6.7 `script.server_version([imei])` {#6-7-server-version}
+
+在主脚本或可等待的 `rt` 任务中调用。成功返回 `info` 表，失败返回 `nil, err`。
+
+省略 `imei` 或传入 `nil` 时查询本机。传入 15 位纯数字字符串时，查询 5giot 为该设备提供的脚本。参数格式错误时返回 `nil, "invalid imei"`。
+
+| 字段 | 类型 | 来源 |
+| --- | --- | --- |
+| `info.filename` | string | `Content-Disposition` 中的文件名 |
+| `info.version` | string | `luaVersion` 响应头 |
+
+查询以 `luaVersion=0.0.0` 和 `Range: bytes=0-0` 请求 5giot，只接收一个字节的包体。平台未返回有效的单字节范围或缺少上述字段时，查询返回错误。
+
+```lua
+local info, err = script.server_version() -- 查询本机
+-- 查询其他设备时调用 script.server_version(imei)，imei 为 15 位数字字符串。
+if info then
+    log.info("云端脚本 %s，版本 %s", info.filename, info.version)
+end
+```
+
+### 6.8 `script.request_update()` {#6-8-request-update}
+
+异步发起一轮云端配置和脚本更新，无视开机拉取开关和次数。仍按平台回复判断是否有更新，更新成功会复位。返回 `true` 表示已入队，`false, err` 表示当前无法入队。配置阶段结束会调用 `on_config_done` 注册的回调。
+
+---
+
 ## 7. `info` 返回表
 
 | 字段 | 类型 | 说明 |
@@ -233,13 +288,17 @@ end
 
 ## 9. 错误与返回约定
 
-业务失败 **抛错**，没有 `nil, err`，也没有数字业务码。查询对槽、尝试 `confirm` 请用 `pcall`。
+读取本地副本或操作槽失败时会抛错。查询指定槽、尝试 `confirm` 可用 `pcall`。
 
 | 接口 | 成功 | 失败 |
 | --- | --- | --- |
 | `info` | table | **抛** |
 | `confirm` | `true` | **抛** |
 | `switch` / `rollback` | 预留，不要调用；失败也 **抛** | |
+| `boot_pull_done` | boolean | — |
+| `on_config_done` | `true` | 回调入参非法或无 `rt` 上下文时抛错 |
+| `server_version` | `info` 表 | `nil, err` |
+| `request_update` | `true` | `false, err` |
 
 **抛错摘要**
 
@@ -266,7 +325,7 @@ end
 | `bundle_id` | 约 **47** 字符 |
 | `first_run` | `"YYYY-MM-DD HH:MM:SS"`（19 字符）或空串 |
 
-本模块不持有回调、不占任务槽。`confirm` 写入的是掉电仍在的副本状态。
+每个主脚本 VM 可注册一个配置拉取结束回调。`confirm` 写入的是掉电仍在的副本状态。
 
 ---
 
@@ -280,7 +339,7 @@ end
 | 脚本自己延时、多任务 | [`rt`](rt.md)，与本模块无关 |
 | 用 Lua 切槽 / 回退 | **不要**。`switch` / `rollback` 未部署；双槽切换当前也未启用 |
 
-demo：[examples/nt26/os/script/script_api](../../../../../examples/nt26/os/script/script_api)。
+本地副本示例见 [script_api](../../../../../examples/nt26/os/script/script_api)，云端拉取实机测试见 [script_pull](../../../../../examples/nt26/os/script/script_pull)。
 
 ---
 
@@ -330,3 +389,4 @@ end
 | 1.0.1 | 2026-09-04 | 修正跨目录文档链接，demo 路径改为 examples/ |
 | 1.1.0 | 2026-09-05 | 补全错误与返回约定：全部抛错摘要与可能原因 |
 | 1.2.0 | 2026-09-12 | 标明双槽切换为底层设计、当前配置未启用；8+8 / CAT4 才可能打开 |
+| 1.3.0 | 2026-12-09 | 增加开机拉取状态、配置结束回调、云端版本查询和手动更新 |

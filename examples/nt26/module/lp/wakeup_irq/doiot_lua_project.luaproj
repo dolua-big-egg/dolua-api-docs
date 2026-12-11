@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "displayName": "wakeup_irq",
+  "projectInfo": {
+    "softwareVersion": "1.0.0"
+  },
+  "main": "main.lua",
+  "modules": [],
+  "configs": [
+    "rtu_config.conf"
+  ],
+  "selectedConfig": "rtu_config.conf",
+  "internal": [],
+  "checked": [
+    "main.lua"
+  ],
+  "othersOrder": [
+    "manifest.json",
+    "README.md"
+  ]
+}

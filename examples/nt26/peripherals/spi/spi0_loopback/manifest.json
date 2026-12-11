@@ -1,0 +1,39 @@
+{
+  "id": "spi0_loopback",
+  "name": "SPI0 硬件回环",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "低",
+  "tags": [
+    "SPI",
+    "回环"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": [
+      "NT26-PRO"
+    ],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "gpio",
+      "spi"
+    ],
+    "pins": [
+      "GPIO9",
+      "GPIO10",
+      "GPIO11"
+    ],
+    "peripherals": [],
+    "controllers": [
+      "SPI0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "断电拔下 CH390H，用一根短线连接 NT26 的 PIN67（MOSI）与 PIN28（MISO）。硬件 SPI0 以 1 MHz 发出七组已知字节，各测三轮，在 UART1 核对 TX 和 RX。"
+}

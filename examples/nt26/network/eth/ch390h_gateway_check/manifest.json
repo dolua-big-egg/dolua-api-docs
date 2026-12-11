@@ -1,0 +1,25 @@
+{
+  "id": "ch390h_gateway_check",
+  "name": "CH390H DHCP、网口 AT 和 4G 网关功能测试",
+  "version": "1.0.0",
+  "category": "network",
+  "hw": "高",
+  "tags": ["CH390H", "DHCP", "NAT", "AT"],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": ["NT26-PRO"],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": ["eth", "gpio", "rt"],
+    "pins": ["GPIO3", "GPIO8", "GPIO9", "GPIO10", "GPIO11"],
+    "peripherals": ["CH390H"],
+    "controllers": ["SPI0"],
+    "extras": ["PowerShell"],
+    "network": true
+  },
+  "readme": "README.md",
+  "description": "SPI0 固定 1 MHz，启用 DHCP、TCP AT 和 4G NAT。电脑脚本逐项检查自动地址、局域网 Ping、AT 应答和经有线网关的 HTTPS。"
+}

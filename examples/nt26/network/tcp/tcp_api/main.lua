@@ -25,7 +25,7 @@ local tcp = require("tcp")
 local HOST = "tcp.doiot.cn"
 -- 如果使用我们的测试服务器，记得把网页端的端口填写到这里，还有就是网页刷新时端口会边，这边
 -- 记得同步改一下。
-local PORT = 26429 
+local PORT = 26991
 
 local LINK_WAIT_MS = 60 * 1000
 local c -- 长期持有的客户端对象，我要提一嘴的是，如果你是长期链接，一定要有全局位置，就是让他保持被引用

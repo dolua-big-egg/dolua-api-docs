@@ -59,6 +59,8 @@ local rndis = require("rndis")
 
 本模块 **不**配置 IP、DNS、NAT 细节，只开关「要不要当 USB 网卡」。绑的是默认数据承载（CID 1），脚本不用填 CID。
 
+NT26-PRO 选择 `[network] external=usb_ppp` 或 `eth` 时，`rndis.get()` 返回 `0, 0`，`rndis.set(1)` 和 `rndis.save(1)` 返回失败。`rndis.saved()` 仍读取之前保存的 RNDIS 开机策略。见 [外部网络配置](../rtu_config/rtu_config.md#282-network)。
+
 ---
 
 ## 2. 模块定位

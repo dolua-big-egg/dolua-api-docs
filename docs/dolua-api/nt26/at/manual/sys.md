@@ -68,8 +68,8 @@
 | 值 | 输出口 |
 | --- | --- |
 | 0 | 无 |
-| 1 | UART0 |
-| 2 | UART1 |
+| 1 | UART1 |
+| 2 | UART2 |
 | 3 | UART3 |
 | 4 | USB AT（与 AT 应答共用同一 VCOM，日志会挤在一起） |
 
@@ -80,7 +80,7 @@ AT+LOG=?
 ```
 
 ```lua
-+LOG: id(0:none,1:uart0,2:uart1,3:uart3,4:usb at)
++LOG: id(0:none,1:uart1,2:uart2,3:uart3,4:usb at)
 
 OK
 ```
@@ -97,8 +97,8 @@ OK
 ### 3.3 设置
 
 ```lua
-AT+LOG=2
-+LOG: 2
+AT+LOG=1
++LOG: 1
 
 OK
 ```
@@ -196,7 +196,7 @@ OK
 
 ## 8. AT+PMU {#8-atpmu}
 
-**立刻**改睡眠档，数字 0～3。与 `AT+LP` 的字符串是同一套档位：
+**立刻**设置睡眠深度，参数为 0～3。
 
 | 值 | 与 `AT+LP` 对应 | 测试帮助用名 |
 | --- | --- | --- |
@@ -205,7 +205,7 @@ OK
 | 2 | `low_power2` | ultra_low_power |
 | 3 | `psm` | psm_plus |
 
-`LP` 走网络管理切模式；本指令立刻改睡眠深度。日常产品用 `LP` 即可。
+网络模式由 `AT+LP` 管理。飞行模式入口为 `AT+LP="flight"` 和 `AT+LP="flight_idle"`。
 
 ### 8.1 测试
 
@@ -628,7 +628,7 @@ OK
 
 ## 15. 联调顺序
 
-1. 看系统日志：`AT+LOG=2`（或 4 走 USB AT，注意和 AT 抢同一口）。
+1. 看系统日志：`AT+LOG=1`（或 4 走 USB AT，注意和 AT 抢同一口）。
 2. 空间不够先 `AT+FSINFO` / `AT+FSLIST`。
 3. 卡死或泄漏：`AT+HEAPINFO`、`AT+THREAD`（先把 LOG 指到能抓的口）。
 4. 整机策略：`AT+DEVICECFG?` 对照 `[monitor]` / `[maping]`；改 cron 用 `mrst.cron`。

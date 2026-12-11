@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NT26 · 设备后台</title>
+  <style>
+    :root { color-scheme:light; font-family:system-ui,"Microsoft YaHei",sans-serif; color:#182c39; background:#f3f5f6 }
+    * { box-sizing:border-box } body { margin:0 }
+    header { background:#183446; color:white; padding:24px max(24px,calc((100% - 880px)/2)) }
+    header strong { font-size:22px } header span { margin-left:16px; color:#bed2df; font-size:14px }
+    main { max-width:928px; padding:32px 24px; margin:auto }
+    h1 { font-size:28px; margin:0 0 12px } h2 { font-size:19px; margin:0 0 20px }
+    p { line-height:1.7 } .note { color:#536671 }
+    section { background:white; border:1px solid #d5dfe5; padding:24px; margin-top:24px }
+    dl { display:grid; grid-template-columns:145px 1fr; gap:15px; margin:0 }
+    dt { color:#536671 } dd { margin:0; overflow-wrap:anywhere; font-family:ui-monospace,monospace }
+    button { color:white; background:#155e75; border:0; padding:10px 18px; font:inherit; cursor:pointer }
+    button:disabled { opacity:.5; cursor:wait } button:focus-visible,textarea:focus-visible { outline:3px solid #d08117; outline-offset:3px }
+    textarea { width:100%; min-height:95px; padding:12px; font:inherit; border:1px solid #aebec8; margin:8px 0 14px }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#f3f5f6; min-height:48px; padding:12px }
+    a { color:#155e75 } .actions { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-top:22px }
+    #message { min-height:24px } footer { color:#536671; margin-top:24px; font-size:13px }
+    @media(max-width:520px) { header span { display:block; margin:8px 0 0 } dl { grid-template-columns:110px 1fr } section { padding:18px } }
+  </style>
+</head>
+<body>
+  <header><strong>NT26</strong><span>以太网设备后台</span></header>
+  <main>
+    <h1>设备后台</h1>
+    <p class="note">这个页面由设备内置的 admin.html 提供。状态通过 Lua HTTP 接口读取，无需联网加载网页资源。</p>
+    <p id="message" role="status" aria-live="polite">正在读取设备状态…</p>
+    <section aria-labelledby="network-title">
+      <h2 id="network-title">网络状态</h2>
+      <dl>
+        <dt>以太网地址</dt><dd id="address">—</dd>
+        <dt>MAC 地址</dt><dd id="mac">—</dd>
+        <dt>网线链路</dt><dd id="link">—</dd>
+        <dt>链路速率</dt><dd id="speed">—</dd>
+        <dt>蜂窝 IPv4</dt><dd id="wan">—</dd>
+        <dt>AT 服务</dt><dd id="at">—</dd>
+      </dl>
+      <div class="actions"><button id="refresh" type="button">刷新状态</button><a href="/hello">查看 Lua 字符串网页</a></div>
+    </section>
+    <section aria-labelledby="echo-title">
+      <h2 id="echo-title">后台接口测试</h2>
+      <p class="note">发送文本给 Lua，设备将原文返回。此示例不修改设备参数。</p>
+      <label for="input">测试内容</label>
+      <textarea id="input" maxlength="2000">你好，NT26！</textarea>
+      <button id="send" type="button">发送并回显</button>
+      <pre id="output" aria-live="polite">等待发送</pre>
+    </section>
+    <footer>本地 HTTP 服务 · 页面和接口均由 NT26 提供</footer>
+  </main>
+  <script>
+    const el = id => document.getElementById(id);
+    async function call(url, options) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch(url, {...options, signal:controller.signal, cache:"no-store"});
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return await response.text();
+      } finally { clearTimeout(timer); }
+    }
+    async function refresh() {
+      el("refresh").disabled = true;
+      try {
+        const s = JSON.parse(await call("/api/status"));
+        el("address").textContent = s.address;
+        el("mac").textContent = s.mac || "—";
+        el("link").textContent = s.link_up ? "已连接" : "未连接";
+        el("speed").textContent = s.speed_mbps + " Mbps · " + (s.full_duplex ? "全双工" : "半双工");
+        el("wan").textContent = s.nat && s.nat.wan_ip !== "0.0.0.0" ? s.nat.wan_ip : "尚未就绪";
+        el("at").textContent = s.at_listening ? "正在监听 TCP 9000" : "未监听";
+        el("message").textContent = "状态已更新 · " + new Date().toLocaleTimeString();
+      } catch (e) { el("message").textContent = "读取失败，请检查网线与设备：" + e.message; }
+      finally { el("refresh").disabled = false; }
+    }
+    el("refresh").onclick = refresh;
+    el("send").onclick = async function() {
+      this.disabled = true;
+      try {
+        el("output").textContent = await call("/api/echo", {
+          method:"POST", headers:{"Content-Type":"text/plain; charset=utf-8"}, body:el("input").value
+        });
+      } catch (e) { el("output").textContent = "发送失败：" + e.message; }
+      finally { this.disabled = false; }
+    };
+    refresh();
+  </script>
+</body>
+</html>

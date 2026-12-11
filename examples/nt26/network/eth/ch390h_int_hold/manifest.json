@@ -1,0 +1,45 @@
+{
+  "id": "ch390h_int_hold",
+  "name": "CH390H INT 引脚诊断",
+  "version": "1.0.0",
+  "category": "network",
+  "hw": "高",
+  "tags": [
+    "CH390H",
+    "SPI",
+    "INT"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": [
+      "NT26-PRO"
+    ],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "gpio",
+      "rt",
+      "spi"
+    ],
+    "pins": [
+      "GPIO3",
+      "GPIO8",
+      "GPIO9",
+      "GPIO10",
+      "GPIO11"
+    ],
+    "peripherals": [
+      "CH390H"
+    ],
+    "controllers": [
+      "SPI0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "小板 INT 接 PIN54（GPIO3）。UART1 打印 READY 后插拔网线，检测到链路变化时保持 INT 约 3 秒，再清除中断。对照 UART1 上的 ISR 和 GPIO3 电平，检查芯片是否置位以及信号是否到达模组。"
+}

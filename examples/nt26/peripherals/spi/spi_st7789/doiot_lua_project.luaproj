@@ -8,15 +8,16 @@
   "modules": [
     "st7789.lua"
   ],
-  "configs": [],
-  "selectedConfig": null,
+  "configs": [
+    "rtu_config.conf"
+  ],
+  "selectedConfig": "rtu_config.conf",
   "internal": [],
   "checked": [
     "main.lua",
     "st7789.lua"
   ],
   "othersOrder": [
-    "manifest.json",
-    "rtu_config.conf"
+    "manifest.json"
   ]
 }

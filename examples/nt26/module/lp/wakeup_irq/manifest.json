@@ -1,0 +1,34 @@
+{
+  "id": "wakeup_irq",
+  "name": "WAKEUP 引脚中断",
+  "version": "1.0.0",
+  "category": "module",
+  "hw": "低",
+  "tags": [
+    "lp",
+    "wakeup"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": null,
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "lp",
+      "log",
+      "rt"
+    ],
+    "pins": [
+      "WAKEUP0"
+    ],
+    "peripherals": [],
+    "controllers": [],
+    "extras": [],
+    "network": false
+  },
+  "readme": "README.md",
+  "description": "测试 p027 的 WAKEUP0 引脚中断回调。提供只配置引脚、静默计数和逐次打印三个测试档，使用相同的唤醒参数。"
+}

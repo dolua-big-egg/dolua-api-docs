@@ -1,6 +1,6 @@
 #  透传任务（RTU / DTU）
 
-**文档版本** `1.1.3`
+**文档版本** `1.1.4`
 
 四路透传任务选 SOCK 还是 MQTT、心跳/注册包、上下行路由、往通道写裸数据、暂停恢复、AT 口密码锁、云配置拉取策略。与 [`[task.N]`](../../api/rtu_config/rtu_config.md#17-task--taskn--tasknheart--tasknreg)、[`[netio.N]`](../../api/rtu_config/rtu_config.md#21-netion)、`[loader]` 同一套。
 
@@ -165,7 +165,9 @@ AT+DTUMSGHEAD=1
 
 ## 9. AT+CLDCFG {#9-atcldcfg}
 
-云端配置拉取，key 与 `[loader]` 相同。形态类似其它 CFG：`"key"` 查询，`"key",值` 设置。测试 `AT+CLDCFG=?`。
+云端配置和脚本拉取策略。`"key"` 查询，`"key",值` 设置，`AT+CLDCFG=?` 查看参数。
+
+`first_net_fetch_en=1` 时，每次开机首次驻网触发一轮配置和脚本拉取。同次开机重新驻网不会再次触发。`daily_fetch_en` 和 `daily_fetch_hour` 控制独立的每日定时拉取。设置在复位后生效。
 
 ---
 
@@ -191,3 +193,4 @@ AT+DTUSTATE=1
 | 1.1.1 | 2026-09-19 | 随目录迁到 `at/manual/`；文首链到 Socket / MQTT 专栏 |
 | 1.1.2 | 2026-09-19 | 文首链到 [专栏 · 路由](../topics/route.md) |
 | 1.1.3 | 2026-10-08 | `AT+RTUCONFIG` 改为读写本地 `/rtu_config.cfg`，不改运行时；新增 `delete`（固件 `1.3.5` 起） |
+| 1.1.4 | 2026-12-09 | 明确首次驻网拉取和独立定时拉取的行为 |

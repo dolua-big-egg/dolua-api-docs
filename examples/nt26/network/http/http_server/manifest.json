@@ -1,0 +1,17 @@
+{
+  "id": "http_server",
+  "name": "CH390H 以太网 HTTP 后台与内置网页",
+  "version": "1.0.0",
+  "category": "network",
+  "hw": "高",
+  "tags": ["HTTP server", "CH390H", "ublob", "网页"],
+  "entry": "main.lua",
+  "compatibility": {"modules": ["NT26-PRO"], "chips": null, "boards": null, "sdk": ""},
+  "requires": {
+    "libs": ["eth", "gpio", "http", "json", "rt", "ublob"],
+    "pins": ["GPIO5", "GPIO8", "GPIO9", "GPIO10", "GPIO11"],
+    "peripherals": ["CH390H"], "controllers": ["SPI0"], "extras": [], "network": true
+  },
+  "readme": "README.md",
+  "description": "启动 DHCP、4G NAT 和以太网 HTTP server，返回内置 admin.html、Lua HTML 字符串和 JSON/POST 回显接口。"
+}

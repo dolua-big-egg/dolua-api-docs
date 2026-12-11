@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "displayName": "ch390h_link_test",
+  "projectInfo": {
+    "deviceModel": "NT26-PRO",
+    "softwareVersion": "1.0.1"
+  },
+  "main": "main.lua",
+  "modules": [],
+  "configs": [
+    "rtu_config.conf"
+  ],
+  "selectedConfig": "rtu_config.conf",
+  "internal": [],
+  "checked": [
+    "main.lua"
+  ],
+  "othersOrder": [
+    "manifest.json",
+    "README.md"
+  ]
+}

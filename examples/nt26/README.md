@@ -22,6 +22,7 @@
 | [rt/task_delay](os/rt/task_delay)、[mbox_uart](os/rt/mbox_uart)、[mq_api](os/rt/mq_api)、[tmr_api](os/rt/tmr_api) | [rt](../../docs/dolua-api/nt26/api/module/rt.md) |
 | [sys/sys_api](os/sys/sys_api)、[sys_cmd](os/sys/sys_cmd) | [sys](../../docs/dolua-api/nt26/api/module/sys.md) |
 | [script/script_api](os/script/script_api) | [script](../../docs/dolua-api/nt26/api/module/script.md) |
+| [script/script_pull](os/script/script_pull) | [script 云端拉取](../../docs/dolua-api/nt26/api/module/script.md#6-5-boot-pull-done) |
 
 ## peripherals — 外设
 
@@ -29,7 +30,7 @@
 | --- | --- |
 | [gpio/normal](peripherals/gpio/normal)、[interrupt](peripherals/gpio/interrupt)、[io_task](peripherals/gpio/io_task) | [gpio](../../docs/dolua-api/nt26/api/peripherals/gpio.md) |
 | [uart/uart_normal](peripherals/uart/uart_normal)、[uart_block](peripherals/uart/uart_block) | [uart](../../docs/dolua-api/nt26/api/peripherals/uart.md) |
-| [spi/spi_api](peripherals/spi/spi_api)、[spi_lcd](peripherals/spi/spi_lcd)、[spi_lcd_cfg](peripherals/spi/spi_lcd_cfg)、[spi_st7789](peripherals/spi/spi_st7789) | [spi](../../docs/dolua-api/nt26/api/peripherals/spi.md)、[lcd](../../docs/dolua-api/nt26/api/module/lcd.md) |
+| [spi/spi_api](peripherals/spi/spi_api)、[spi_ch390h_id](peripherals/spi/spi_ch390h_id)、[spi_lcd](peripherals/spi/spi_lcd)、[spi_lcd_cfg](peripherals/spi/spi_lcd_cfg)、[spi_st7789](peripherals/spi/spi_st7789) | [spi](../../docs/dolua-api/nt26/api/peripherals/spi.md)、[lcd](../../docs/dolua-api/nt26/api/module/lcd.md) |
 | [iic/iic_aht20](peripherals/iic/iic_aht20) | [i2c](../../docs/dolua-api/nt26/api/peripherals/i2c.md) |
 | [iic/iic_ssd1306](peripherals/iic/iic_ssd1306) | [i2c](../../docs/dolua-api/nt26/api/peripherals/i2c.md)（纯 Lua SSD1306，不用 lcd） |
 | [iic/soft_iic_aht20](peripherals/iic/soft_iic_aht20) | [soft_i2c](../../docs/dolua-api/nt26/api/peripherals/soft_i2c.md) |
@@ -76,7 +77,7 @@
 | [info](module/info) | [info](../../docs/dolua-api/nt26/api/module/info.md) |
 | [random](module/random) | [random](../../docs/dolua-api/nt26/api/module/random.md) |
 | [dream](module/dream) | [dream](../../docs/dolua-api/nt26/api/module/dream.md) |
-| [lp](module/lp) | [lp](../../docs/dolua-api/nt26/api/module/lp.md) |
+| [lp](module/lp)（[WAKEUP 引脚中断](module/lp/wakeup_irq)） | [lp](../../docs/dolua-api/nt26/api/module/lp.md) |
 | [modbus](module/modbus) | [modbus](../../docs/dolua-api/nt26/api/module/modbus.md) |
 | [framekit](module/framekit) | [framekit](../../docs/dolua-api/nt26/api/module/framekit.md) |
 | [rtu](module/rtu) | [rtu](../../docs/dolua-api/nt26/api/module/rtu.md) |

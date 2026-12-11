@@ -1,0 +1,43 @@
+{
+  "id": "ch390h_probe",
+  "name": "CH390H 芯片与网线链路自检",
+  "version": "1.0.0",
+  "category": "network",
+  "hw": "高",
+  "tags": [
+    "CH390H",
+    "SPI",
+    "eth"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": [
+      "NT26-PRO"
+    ],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "eth",
+      "gpio"
+    ],
+    "pins": [
+      "GPIO8",
+      "GPIO9",
+      "GPIO10",
+      "GPIO11"
+    ],
+    "peripherals": [
+      "CH390H"
+    ],
+    "controllers": [
+      "SPI0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "固定使用 SPI0 Mode 0、1 MHz，SDO 接 PIN28，GPIO8 作软件片选。先接网线，再下载脚本和配置并重启。eth.test(3000) 检查芯片 ID 和 MAC，并等待链路最多 3 秒。UART1 输出链路状态、速率和双工模式。"
+}

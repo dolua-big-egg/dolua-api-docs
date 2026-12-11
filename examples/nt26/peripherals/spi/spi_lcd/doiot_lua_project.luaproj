@@ -8,18 +8,16 @@
   "modules": [
     "st7789_240x280.lua"
   ],
-  "configs": [],
-  "selectedConfig": null,
+  "configs": [
+    "rtu_config.conf"
+  ],
+  "selectedConfig": "rtu_config.conf",
   "internal": [],
   "checked": [
     "main.lua",
     "st7789_240x280.lua"
   ],
   "othersOrder": [
-    "manifest.json",
-    "rtu_config.conf"
-  ],
-  "newFiles": [
-    "rtu_config.conf"
+    "manifest.json"
   ]
 }

@@ -1,0 +1,45 @@
+{
+  "id": "ch390h_static_ip",
+  "name": "CH390H DHCP 直连测试",
+  "version": "1.0.0",
+  "category": "network",
+  "hw": "高",
+  "tags": [
+    "CH390H",
+    "SPI",
+    "eth"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": [
+      "NT26-PRO"
+    ],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "eth",
+      "gpio",
+      "rt"
+    ],
+    "pins": [
+      "GPIO3",
+      "GPIO8",
+      "GPIO9",
+      "GPIO10",
+      "GPIO11"
+    ],
+    "peripherals": [
+      "CH390H"
+    ],
+    "controllers": [
+      "SPI0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "以 SPI0 Mode 0、请求时钟 24 MHz 启动 CH390H。首选档初始化失败时先打印同档自检结果，必要时依次尝试 5 MHz 和 1 MHz。三档均失败且低速自检通过后，从 24 MHz 重试一轮。默认 INT 接 PIN54（GPIO3），将 USE_INT 设为 false 可对照轮询。电脑直连并设为自动获取 IP，通过 DHCP 获得 192.168.4.100 至 192.168.4.115 之间的地址，再 ping 192.168.4.1 验证。UART1 打印 SPI 请求频率、INT 配置和收包状态。"
+}

@@ -1,0 +1,43 @@
+{
+  "id": "spi_ch390h_pattern",
+  "name": "CH390H SPI 已知字节对照",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "高",
+  "tags": [
+    "SPI",
+    "CH390H"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": [
+      "NT26-PRO"
+    ],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "spi",
+      "rt",
+      "gpio"
+    ],
+    "pins": [
+      "GPIO8",
+      "GPIO9",
+      "GPIO10",
+      "GPIO11"
+    ],
+    "peripherals": [
+      "CH390H"
+    ],
+    "controllers": [
+      "SPI0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "在同一个 CH390H MAR0 寄存器写入已知字节，以 1 MHz 分别对照硬件 SPI0 Mode 0、Mode 3 和 GPIO 慢读的结果。SDO 接 PIN28，GPIO8 作软件片选。测试完成后恢复 MAR0 原值，在 UART1 查看结果，无需插网线。"
+}

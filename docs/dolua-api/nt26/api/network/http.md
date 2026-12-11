@@ -1,6 +1,13 @@
 # http
 
-**文档版本** `1.5.1`
+NT26-PRO 可按 HTTP/HTTPS 请求或长连接客户端选择出口。`netif="eth"` 使用 CH390H 的地址和 DNS，`netif="cell"` 使用蜂窝 PDP。省略或传 `"default"` 时使用 `eth.config` 的 `egress.http`，初始默认走蜂窝。[eth 有线网络配置](eth.md)
+
+```lua
+local panel = assert(http.get("http://192.168.1.20/status", {netif = "eth"}))
+local cloud = assert(http.client {origin = "https://cloud.example", netif = "cell"})
+```
+
+**文档版本** `1.6.0`
 
 HTTP/HTTPS 客户端。`request` / `get` / `post` 在收到响应后返回，等待网络时默认让出当前协程。响应体可以进 Lua 字符串，也可以落到 **ublob**、已挂载的 **LittleFS**，或已挂载的 FlashDB。固件 `1.4.3` 起增加 `http.upload`，支持上传对象和取数回调两种 chunked 上传方式。
 
@@ -12,7 +19,7 @@ HTTP/HTTPS 客户端。`request` / `get` / `post` 在收到响应后返回，等
 local http = require("http")
 ```
 
-平台预加载模块，无需额外 `.lua` 文件。必须已经能上网（可先 `lp.wait_link`）。
+平台预加载模块，无需额外 `.lua` 文件。客户端请求需要对应网络可用。新增的 [HTTP server](#http-server) 只需启动 ETH，局域网访问不依赖蜂窝驻网。
 
 ---
 
@@ -36,6 +43,7 @@ local http = require("http")
   - [6.10 上传对象方法](#6-10-upload-methods)
   - [6.11 `http.client` 长连接客户端](#6-11-client)
   - [6.12 客户端方法](#6-12-client-methods)
+  - [HTTP server：本地后台与内置网页](#http-server)
 - [7. 请求配置](#7-请求配置)
 - [8. 自定义头](#8-自定义头)
 - [9. HTTPS](#9-https)
@@ -59,7 +67,7 @@ local http = require("http")
 
 `http` 提供同步 HTTP(S) 请求和上传；单次接口用完关闭连接，客户端对象可以保留连接供下一次请求复用。
 
-1. **必须已经能上网。** 没网会 DNS/连接失败。demo 都是先 `lp.wait_link`。
+1. **客户端需要目标网络可达。** 公网请求应先等待对应出口就绪；本地 HTTP server 不需要等待蜂窝。
 2. `http.request(opts)` 是通用入口。`http.sync` 与它是同一个函数。
 3. `http.get` / `http.post` 只是帮你填 `url`、`method`（post 再填 body），其余仍走 `request`。
 4. 不带 `save`：整份 body 变成 Lua 字符串。带 `save`：body 写入指定存储，`resp.body` 为空串，`body_len` 仍有效。
@@ -567,7 +575,7 @@ c:close()
 | `tls_mode`、证书、SNI、套件等 | 沿用 [HTTPS](#9-https) 字段 | 固定连接身份；客户端复制持有证书内容 |
 | 请求头、Basic Auth、限速、响应上限、保存选项 | 沿用各自请求字段 | 作为后续请求的默认值，按次 opts 可以覆盖 |
 
-构造参数会保存为默认值，之后修改原配置表中的字符串字段不会改变客户端的连接身份。按次 opts 不允许修改 `origin`、`pdp_id` 或任何 TLS/证书字段；需要更换时创建新客户端。请求头等嵌套表仍是普通 Lua 表，业务上按需管理。
+构造参数会保存为默认值，之后修改原配置表中的字符串字段不会改变客户端的连接身份。显式选择 `netif` 的客户端会在重连时继续使用该出口，两个客户端可分别走 ETH 和蜂窝。`netif="default"` 的客户端在下次事务开始时读取服务默认出口。按次 opts 不能覆盖 `origin`、`netif`、`pdp_id` 或 TLS/证书字段。请求头等嵌套表仍是普通 Lua 表，业务上按需管理。
 
 同一客户端固定 origin（协议、主机、有效端口）；可以请求不同路径。同一时间只能有一个请求或上传租用它，重入返回 `-17`。这里是串行复用，不使用 HTTP pipelining。
 
@@ -632,7 +640,8 @@ AT 侧连接保持与自由会话见 [HTTPCONN](../../at/manual/http.md#10-athtt
 | `timeout_s` | integer | `30`（写 `0` 也由协议层补默认） | 发送超时（秒） |
 | `timeout_r` | integer | `30` | 接收超时（秒），`timeout_s` / `timeout_r` 最大 3600 秒 |
 | `total_timeout_ms` | integer | `120000` | 包含排队、DNS、TCP、TLS 与收发。范围 0–3600000 毫秒，0 只用阶段超时，超时返回 `-8` |
-| `pdp_id` | integer | `0` | PDP 上下文 |
+| `netif` | string | `"default"` | `"eth"`（NT26-PRO）、`"cell"` 或 `"default"`。适用于独立请求、上传与创建长连接客户端；指定出口断开时返回连接错误。 |
+| `pdp_id` | integer | `0` | 蜂窝出口使用的 PDP 上下文 |
 | `max_response_size` | integer | 普通请求 256 KiB | 响应体上限（字节），超出返回 `-15`。省略或填 0 使用目标的默认值，外挂 LittleFS 下载由分区可用空间约束 |
 | `require_content_length` | boolean | `false` | `true` 时没有 Content-Length 则 `-14`。数字 `0` 会被当成真 |
 | `save` / `save_file` / `filename` | 见第 10 节 | 无 | 落盘。优先 `save` |
@@ -1129,6 +1138,98 @@ f:close()
 
 ---
 
+## HTTP server：本地后台与内置网页 {#http-server}
+
+`http.server(opts) -> server | nil, err` 在 NT26-PRO 上创建以太网 HTTP 服务。先调用 `eth.start()`；无需自己拼 HTTP 响应头，也无需上传额外的服务端 Lua 模块。网络等待在内部协程中进行，主脚本可继续执行。
+
+```lua
+local http = require("http")
+-- eth.config(...)、eth.start() 已完成。
+local server = assert(http.server {
+    port = 80,
+    netif = "eth",
+    routes = {
+        ["/"] = {ublob = "admin.html"},
+        ["/admin.html"] = {ublob = "admin.html"},
+        ["/hello"] = "<!doctype html><meta charset=utf-8><h1>你好，NT26</h1>",
+        ["/api/echo"] = function(req)
+            if req.method ~= "POST" then
+                return {status=405, body="POST only", headers={Allow="POST"}}
+            end
+            return {body=req.body, content_type="text/plain; charset=utf-8"}
+        end,
+    },
+})
+-- server:status()
+-- server:stop()
+```
+
+在脚本工程的“内置文件系统”加入并勾选 `admin.html`，存储位置选择 **blob**。格式与 LVGL 图片 `{ublob="photo.jpg"}` 一致；字段值是带引号的文件名。下载后浏览器访问 `http://192.168.4.1/`，其中 IP 以 ETH 实际地址为准。
+
+完整工程：[http_server](../../../../../examples/nt26/network/http/http_server)。示例同时启用 DHCP、4G NAT 和 TCP 9000 AT，页面提供状态查询及 POST 回显。
+
+### 启动选项
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `netif` | `"eth"` | 当前只支持 ETH，绑定其 IPv4 地址，不监听蜂窝接口 |
+| `port` | `80` | TCP 端口，1～65535；不能与 AT 等已有服务重复 |
+| `routes` | 空表 | 路径到响应值或回调的映射，和 `handler` 至少提供一个 |
+| `handler` | 无 | 未匹配 routes 时调用 `handler(req)`；返回 nil 时响应 404 |
+| `max_clients` | `4` | 同时处理的连接数，1～8，仍受系统 socket 数量限制 |
+| `timeout_ms` | `5000` | 收齐请求的总时限、发送无进展的时限，100～60000 ms |
+| `max_header` | `4096` | 请求头字节数上限，含请求行和结束空行；范围 256～16384 |
+| `max_body` | `8192` | 请求体字节数上限，0～65536；超限返回 413 |
+| `max_file` | `65536` | 单个 ublob 文件解压后大小上限，1～262144；超限返回 503 |
+
+参数类型/范围错误会抛出 Lua 错误。网口未启动、端口占用或任务创建失败返回 `nil, err`。网口已启动但尚未插线/取得地址时，可以先创建服务；此时 `status().listening=false`，地址就绪后自动监听。此阶段遇到端口占用会重试，原因保存在 `last_error`。
+
+### 路由与请求
+
+路径精确匹配且区分大小写；`/api/status?a=1` 匹配 `/api/status`。路径和查询串保持原始编码，不自动 URL 解码，不把任意 URL 映射到整个文件系统。
+
+响应值可以是 HTML 字符串、响应表或回调。静态字符串/文件只响应 GET/HEAD，其他方法返回 405；回调自行判断请求方法。请求头名称统一转成小写。
+
+| 请求字段 | 含义 |
+| --- | --- |
+| `req.method` | GET、HEAD、POST 等方法 |
+| `req.target` | 原始路径及查询串 |
+| `req.path` | 去掉查询串后的路径 |
+| `req.query` | 原始查询串，不包含问号；没有时为空字符串 |
+| `req.version` | `"1.0"` 或 `"1.1"` |
+| `req.headers` | 小写名称的请求头表，例如 `req.headers["content-type"]` |
+| `req.body` | 已完整收齐的请求体，Lua 二进制字符串 |
+
+支持 Content-Length、chunked 请求体和 `Expect: 100-continue`。CONNECT/TRACE 不提供服务。回调在服务协程中串行运行，适合读取状态、处理短指令；耗时工作应交给其他任务，避免拖慢其他网页请求。回调抛错返回 500，详细原因保留在 `server:status().last_error`。
+
+### 响应表
+
+| 字段 | 说明 |
+| --- | --- |
+| `status` | HTTP 状态码，默认 200，允许 200～599 |
+| `body` | 字符串内容，支持二进制，与 ublob 二选一 |
+| `ublob` | 内置文件名，例如 `"admin.html"` |
+| `content_type` | 字符串默认 `text/html; charset=utf-8`；文件按扩展名推断，可覆盖 |
+| `headers` | 自定义响应头，键和值均为字符串 |
+
+`Content-Length`、`Connection`、`Transfer-Encoding`、`Content-Type`、`Trailer` 由服务管理，不接受自定义；类型用 `content_type` 设置。HEAD 不发送响应体。204/304 不发送响应体和 Content-Length，205 返回空响应体。普通响应带准确 Content-Length 和 `Connection: close`，每个连接处理一个请求，不支持持久连接、WebSocket 或 HTTPS 服务。
+
+ublob 文件在请求时打开为一份解压后的内存视图，按 1024 字节分块发送；不是从 Flash 零拷贝发送，也不会每发一块就重新解压。同一文件的并发请求共用视图，最后一个请求完成、断线、超时或停止后关闭视图。HEAD 只查大小，不打开文件内容。当前平台默认只允许一个 ublob 视图，不同文件会等待视图空闲，超过 timeout_ms 返回 503；其他业务长期持有 ublob 视图也会使文件请求等待。不存在的文件返回 404，内存/文件打开失败返回 503。请按实际内存设置文件上限。
+
+### 状态与关闭
+
+`server:status()` 返回 `running`、`listening`、`address`、`port`、`clients`、`requests`、`errors`、`last_error`。requests 是已交给路由的请求数，errors 是协议解析、处理器或发送等异常数，不等于所有 4xx/5xx 响应数；last_error 是最近记录的诊断原因。
+
+`server:stop()` / `server:close()` 关闭监听、客户端和文件视图，返回 true，可以重复调用。HTTP 任务随即退出，不影响 ETH、DHCP、NAT 或 AT 服务。未调用 `http.server` 时，不创建服务任务/监听；只使用原来的 HTTP 客户端不会加载服务端脚本。
+
+网线拔插或地址变化会关闭旧连接，服务继续在新的 ETH 地址上监听。`eth.stop()` 后内部任务检测到停止状态便结束；再次 `eth.start()` 后需要重新创建 server。Lua 脚本重启时，Lua socket 和 ublob 视图由各自的资源清理机制回收。
+
+### IP 和域名
+
+HTTP 服务可直接通过 IP 访问，无需公网。域名需要另外解析到设备的 ETH IP：例如在测试电脑 hosts 添加 `192.168.4.1 nt26.test`，然后在地址栏输入 `http://nt26.test/`，也可配置自己的局域网 DNS。当前不提供 mDNS/DNS 自动发现，不能只在 Lua 中给网页取名就让所有电脑自动识别域名。示例不包含登录认证或参数保存。
+
+请求分帧与连接关闭规则参考 [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.html)。
+
 ## 修订记录
 
 | 版本 | 日期 | 说明 |
@@ -1141,3 +1242,4 @@ f:close()
 | 1.3.0 | 2026-11-09 | 对应固件 1.4.3。新增 `http.upload` 的 POST/PUT chunked 上传、上传对象、取数回调、四返回值错误约定及资源上限 |
 | 1.4.0 | 2026-11-12 | 当前 SDK 新增长连接客户端、连接复用状态、上传租用、资源上限、断线与错误语义；AT 接口说明移至 AT 手册 |
 | 1.5.0 | 2026-11-19 | Lua 默认在 HTTP 网络等待期间让出协程，增加 `blocking` 配置 |
+| 1.6.0 | 2026-12-11 | 新增 ETH HTTP server、字符串/ublob 网页和请求回调 |

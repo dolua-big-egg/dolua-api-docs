@@ -1,0 +1,25 @@
+{
+  "id": "irq_gpio3_pin54",
+  "name": "GPIO3（PIN54）中断测试",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "低",
+  "tags": ["gpio", "interrupt"],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": ["NT26-PRO"],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": ["gpio", "rt"],
+    "pins": ["GPIO3"],
+    "peripherals": [],
+    "controllers": [],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "先拔掉 CH390H INT 线。UART1 打印 READY 后，将 NT26-PRO 的 PIN54（GPIO3）接 GND 半秒，再松开。Demo 分别记录实际输入电平和 Lua 双边沿回调次数。"
+}

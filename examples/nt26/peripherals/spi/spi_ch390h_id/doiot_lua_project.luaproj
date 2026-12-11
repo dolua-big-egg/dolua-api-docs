@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "projectInfo": {
+    "deviceModel": "NT26-PRO",
+    "softwareVersion": "1.0.2",
+    "cloudUserGroups": [
+      {
+        "id": "949_group_5747",
+        "name": "CH390H"
+      }
+    ],
+    "remark": "Lua SPI0 / CH390H ID"
+  },
+  "main": "main.lua",
+  "modules": [],
+  "configs": [
+    "rtu_config.conf"
+  ],
+  "selectedConfig": "rtu_config.conf",
+  "internal": [],
+  "checked": [
+    "main.lua"
+  ],
+  "othersOrder": [
+    "manifest.json"
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "id": "spi_ch390h_id",
+  "name": "CH390H SPI0 芯片读取",
+  "version": "1.0.0",
+  "category": "peripherals",
+  "hw": "高",
+  "tags": [
+    "SPI",
+    "CH390H"
+  ],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": [
+      "NT26-PRO"
+    ],
+    "chips": null,
+    "boards": null,
+    "sdk": ""
+  },
+  "requires": {
+    "libs": [
+      "spi",
+      "rt",
+      "gpio"
+    ],
+    "pins": [
+      "GPIO8",
+      "GPIO9",
+      "GPIO10",
+      "GPIO11"
+    ],
+    "peripherals": [
+      "CH390H"
+    ],
+    "controllers": [
+      "SPI0"
+    ],
+    "extras": [],
+    "network": false
+  },
+  "readme": "",
+  "description": "固定使用硬件 SPI0 Mode 0、1 MHz，每次在 GPIO8 软件片选持续有效期间传输两字节。SDO 接 PIN28。每轮通过 UART1 输出芯片 ID、修订码和 MAC 读回值，等待 1 秒后继续读取。"
+}

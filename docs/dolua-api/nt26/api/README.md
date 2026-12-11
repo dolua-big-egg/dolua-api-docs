@@ -23,12 +23,13 @@
 | --- | --- | --- |
 | tcp | [tcp.md](network/tcp.md) | [tcp_api](../../../../examples/nt26/network/tcp/tcp_api)、[tcp_tls](../../../../examples/nt26/network/tcp/tcp_tls)、[tcp_cmd](../../../../examples/nt26/network/tcp/tcp_cmd)、[tcp_uart_frame](../../../../examples/nt26/apps/protocol_pack/tcp_uart_frame) |
 | websocket | [websocket.md](network/websocket.md) | [websocket](../../../../examples/nt26/network/websocket/websocket) |
-| http | [http.md](network/http.md) | [http_request](../../../../examples/nt26/network/http/http_request)、[https](../../../../examples/nt26/network/http/https)、[http_file_ublob](../../../../examples/nt26/network/http/http_file_ublob)、[http_file_lfs](../../../../examples/nt26/network/http/http_file_lfs) |
+| http | [http.md](network/http.md) | [http_request](../../../../examples/nt26/network/http/http_request)、[https](../../../../examples/nt26/network/http/https)、[http_file_ublob](../../../../examples/nt26/network/http/http_file_ublob)、[http_file_lfs](../../../../examples/nt26/network/http/http_file_lfs)、[http_server 后台网页](../../../../examples/nt26/network/http/http_server) |
 | mqtt | [mqtt.md](network/mqtt.md) | [mqtt_client](../../../../examples/nt26/network/mqtt/mqtt_client)、[mqtts](../../../../examples/nt26/network/mqtt/mqtts)、[mqtt_cmd](../../../../examples/nt26/network/mqtt/mqtt_cmd) |
 | dns | [dns.md](network/dns.md) | [dns_api](../../../../examples/nt26/network/dns/dns_api) |
 | ntp | [ntp.md](network/ntp.md) | [ntp_api](../../../../examples/nt26/network/ntp/ntp_api) |
 | lbs | [lbs.md](network/lbs.md) | [lbs_api](../../../../examples/nt26/network/lbs/lbs_api) |
 | rndis | [rndis.md](network/rndis.md) | [rndis_api](../../../../examples/nt26/network/rndis/rndis_api) |
+| eth | [eth.md](network/eth.md) | 见文档内 CH390H 探测、4G 网关和 Lua 网页示例 |
 | wifiscan | [wifiscan.md](network/wifiscan.md) | [wifiscan_api](../../../../examples/nt26/network/wifiscan/wifiscan_api) |
 | smtp | [smtp.md](network/smtp.md) | [smtp_starttls](../../../../examples/nt26/network/smtp/smtp_starttls)、[smtp_implicit](../../../../examples/nt26/network/smtp/smtp_implicit)（固件 `NT26-PRO-RTU-D1.3.2` 起） |
 

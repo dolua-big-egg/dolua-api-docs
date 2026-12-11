@@ -166,22 +166,24 @@ lp.set_mode(lp.MODE_LOW_POWER)   -- 设目标：空闲后 Sleep1、保持在网
 
 唤醒会通过 `lp.WAKE` 回调通知（见 [第 9 节](#9-网络与唤醒回调)）。脚本不必、也不应该在回调里再调一次 `set_mode` 来“恢复睡眠”——目标档还在，空闲后会再睡。
 
-### 3.4 四档目标
+### 3.4 工作模式
 
 | 符号 | 值 | 射频 / 网络 | 空闲后的休眠 | 说明 |
 | --- | --- | --- | --- | --- |
 | `lp.MODE_NORMAL` | `0` | 开，保持驻网 | 不主动进休眠 | 常电，CPU 保持工作 |
 | `lp.MODE_LOW_POWER` | `1` | 开，**保持在网** | Sleep1 | 低功耗 1。见 3.6 |
-| `lp.MODE_LOW_POWER_2` | `2` | **关**（飞行） | 可睡 | 低功耗 2。无蜂窝，`islink` 固定为 `0` |
+| `lp.MODE_LOW_POWER_2` | `2` | 关 | Sleep1 | 低功耗 2，`islink` 固定为 `0` |
 | `lp.MODE_PSM_PLUS` | `3` | 关 | 深睡 | 唤醒按复位路径恢复，脚本会重新跑。一般产品流程慎用 |
+| `lp.MODE_FLIGHT` | `4` | 关 | 保持活动 | 飞行模式，Lua、串口等本地业务继续运行 |
+| `lp.MODE_FLIGHT_IDLE` | `5` | 关 | Idle | 空闲时等待中断并允许动态降频，任务就绪后继续执行 |
 
-`MODE_LOW_POWER_2` / `MODE_PSM_PLUS` 下 `lp.islink()` 恒为 `0`，不要用它判断“卡还在不在”。切回 `MODE_NORMAL` 或 `MODE_LOW_POWER` 后才会重新开射频、重新驻网。
+`MODE_LOW_POWER_2`、`MODE_PSM_PLUS`、`MODE_FLIGHT` 和 `MODE_FLIGHT_IDLE` 下，`lp.islink()` 返回 `0`。切回 `MODE_NORMAL` 或 `MODE_LOW_POWER` 后重新开射频、驻网。
 
 ### 3.5 网络协议会跟着目标档自动挂起
 
 平台上的网络协议（TCP socket、MQTT 等）已经按低功耗目标做过适配。
 
-切到 **不在网** 的休眠档（`MODE_LOW_POWER_2`、`MODE_PSM_PLUS`）时：
+切到 `MODE_LOW_POWER_2`、`MODE_PSM_PLUS`、`MODE_FLIGHT` 或 `MODE_FLIGHT_IDLE` 时：
 
 - 协议自己感应休眠目标，把连接和协议线程 **自动挂起**。
 - **不必**先手动 `close` / 断开 MQTT / 拆 socket。先关连接再 `set_mode` 是多余的，也容易把业务状态机写乱。
@@ -259,8 +261,10 @@ lp.acquire(vote, "k")        -- 错误：模块表上没有实例方法
 | `lp.MODE_LOW_POWER` | `1` | 目标档 / 投票入睡档 |
 | `lp.MODE_LOW_POWER_2` | `2` | 同上，投票默认档 |
 | `lp.MODE_PSM_PLUS` | `3` | 目标档 / 投票入睡档 |
+| `lp.MODE_FLIGHT` | `4` | 通过 `lp.set_mode` 设置，CPU 保持活动 |
+| `lp.MODE_FLIGHT_IDLE` | `5` | 通过 `lp.set_mode` 设置，空闲时允许 WFI 动态降频 |
 
-语义见 [3.4](#34-四档目标)。没有未导出却能用的第五档；越界会在 `set_mode` 抛错，在 `vote_create` 返回 `nil, err`。
+模式见 [3.4](#34-工作模式)。`set_mode` 收到无效值时抛错，`vote_create` 收到不支持的休眠档时返回 `nil, err`。
 
 ### 5.2 网络回调 `state`
 
@@ -320,7 +324,7 @@ lp.acquire(vote, "k")        -- 错误：模块表上没有实例方法
 
 | 名称 | 实际类型 | 取值 |
 | --- | --- | --- |
-| `mode` | integer | `MODE_NORMAL` / `MODE_LOW_POWER` / `MODE_LOW_POWER_2` / `MODE_PSM_PLUS` |
+| `mode` | integer | `MODE_NORMAL` / `MODE_LOW_POWER` / `MODE_LOW_POWER_2` / `MODE_PSM_PLUS` / `MODE_FLIGHT` / `MODE_FLIGHT_IDLE` |
 | `VoteObj` | userdata | `vote_create` 成功返回值 |
 | `key` | string | 非空，最长 31 字节 |
 | `timeout_ms` | integer | `-1` 或省略=无限等；`>=0` 为毫秒 |
@@ -351,26 +355,46 @@ lp.set_mode(mode)
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `mode` | `mode` | 是 | 四个 `MODE_*` 之一 |
+| `mode` | `mode` | 是 | 上表中的 `MODE_*` 值 |
 
 **返回**
 
-无返回值。非法 `mode` 抛错：`invalid sleep mode: <n>`。
+无返回值。模式切换由 LP 线程异步完成。传入无效的模式值时抛出 `invalid lp mode: <n>`。
 
 ```lua
 lp.set_mode(lp.MODE_NORMAL)
 lp.set_mode(lp.MODE_LOW_POWER)
 lp.set_mode(lp.MODE_LOW_POWER_2)
 lp.set_mode(lp.MODE_PSM_PLUS)
+lp.set_mode(lp.MODE_FLIGHT)
+lp.set_mode(lp.MODE_FLIGHT_IDLE)
 ```
 
-切到 `MODE_LOW_POWER_2` / `MODE_PSM_PLUS` 会关射频，随后会收到掉网 / SIM 不可用一类回调。TCP / MQTT 等会感应目标档并自动挂起，不必先手动 close。切回在网档后重新驻网，协议按自身逻辑恢复。
+切到无网络模式会关闭蜂窝射频，随后可收到相应的掉网及 SIM 状态回调。TCP、UDP、MQTT 自动挂起，切回在网档后按自身逻辑重连。两个飞行模式下，休眠投票只更新投票状态，切换工作模式用 `lp.set_mode`。
+
+`MODE_FLIGHT_IDLE` 在运行时选择 WFI 动态降频，睡眠深度上限为 Idle。退出该模式后恢复平台配置中的 WFI 策略。
+
+收到飞行空闲模式的切换回调后，可以读取当前模式和联网状态。
+
+```lua
+local lp = require("lp")
+local log = require("log")
+
+lp.reg_netcb(function(state, mode)
+    if state == lp.MODE_CHANGE and mode == lp.MODE_FLIGHT_IDLE then
+        log.info("mode=%d link=%d", lp.get_mode(), lp.islink()) -- mode=5 link=0
+    end
+end)
+lp.set_mode(lp.MODE_FLIGHT_IDLE)
+```
+
+结束飞行空闲模式时，调用 `lp.set_mode(lp.MODE_NORMAL)` 恢复联网。
 
 ---
 
 ### 7.2 `lp.get_mode()` {#7-2-get-mode}
 
-读当前目标档。
+读 LP 线程已应用的工作模式。
 
 **调用模式**
 
@@ -382,7 +406,7 @@ lp.get_mode()
 
 **返回**
 
-整数，四个 `MODE_*` 之一。
+整数，对应工作模式表中的 `MODE_*` 值。
 
 ```lua
 local m = lp.get_mode()
@@ -407,7 +431,7 @@ lp.islink()
 - `1`：已驻网
 - `0`：未驻网
 
-在 `MODE_LOW_POWER_2` / `MODE_PSM_PLUS` 下 **恒为 `0`**。
+在 `MODE_LOW_POWER_2`、`MODE_PSM_PLUS`、`MODE_FLIGHT` 和 `MODE_FLIGHT_IDLE` 下返回 `0`。
 
 ```lua
 if lp.islink() == 1 then
@@ -494,6 +518,8 @@ lp.reg_netcb(cb)
 - 失败：抛错（`main vm not found` / `register rt topic failed` / 类型错误）
 
 网管优先处理业务承载（CID 1）的上下线通知，并保留周期查询兜底。已有 `NET_ATTACHED` / `NET_DETACHED` 回调也会收到这些变化。
+
+驻网后，`MODE_NORMAL` 默认每 30 秒复查，`MODE_LOW_POWER` 默认每 60 秒复查。未驻网时默认每 5 秒查一次，自动切卡计时期间会加快检查。底层通知到达时立即处理或唤醒复查。查询失败时等待 500 ms 重查一次，日志会记录失败与重查结果。稳定驻网时省略成功查询日志。
 
 ### `lp.reg_cellcb(cb)` {#reg-cellcb}
 
@@ -583,7 +609,7 @@ lp.vote_create({
 
 | 字段 | 别名 | 默认 | 约束 |
 | --- | --- | --- | --- |
-| `sleep_mode` | `mode`，`target_mode` | `MODE_LOW_POWER_2` | 必须是可睡档，不能是 `MODE_NORMAL` |
+| `sleep_mode` | `mode`，`target_mode` | `MODE_LOW_POWER_2` | 可选 `MODE_LOW_POWER`、`MODE_LOW_POWER_2` 或 `MODE_PSM_PLUS` |
 | `max_keys` | `max_key_depth` | `8` | `1..32` |
 | `sleep_delay_ms` | `delay_ms` | `10000` | `>= 0`；`0` 表示全释放后立刻切档 |
 
@@ -718,7 +744,7 @@ lp.simslot(2)
 
 ### 7.9 `lp.wkpad(...)` {#7-9-wkpad}
 
-读或设置一根唤醒脚：是否当唤醒、上升沿、下降沿、上拉、下拉。
+读取或配置唤醒脚的功能、触发边沿和上下拉。配置时可以一并登记该脚的 Lua 中断回调。
 
 **调用模式**
 
@@ -727,7 +753,7 @@ lp.wkpad(pad)
 ```
 
 ```lua
-lp.wkpad(pad, enable, pos, neg, pull_up, pull_down)
+lp.wkpad(pad, enable, pos, neg, pull_up, pull_down [, cb])
 ```
 
 | 参数 | 类型 | 必填 | 说明 |
@@ -738,10 +764,17 @@ lp.wkpad(pad, enable, pos, neg, pull_up, pull_down)
 | `neg` | boolean 或 `0`/`1` | 写入时必填 | 下降沿 |
 | `pull_up` | boolean 或 `0`/`1` | 写入时必填 | 内部上拉 |
 | `pull_down` | boolean 或 `0`/`1` | 写入时必填 | 内部下拉 |
+| `cb` | function 或 nil | 否 | `cb(pad, level)` 接收引脚中断。显式传 `nil` 取消本虚拟机的该脚回调，省略则沿用已有回调 |
 
 布尔只接受 `true`/`false` 或整数 `0`/`1`。数字 `0` 是假。其它数字抛错。
 
 上升沿和下降沿都为假时，这根脚不会唤醒，跟 `enable` 是否为真无关。上拉和下拉不能同时为真。
+
+登记回调时，`enable` 必须为真，并启用至少一种边沿。模组清醒时，符合配置的 WAKEUP 引脚中断会投递到 Lua 调度循环。`pad` 是 `0`～`5`，`level` 是中断时采样的电平，低为 `0`，高为 `1`。
+
+每个虚拟机、每根唤醒脚各登记一个回调，重复登记会替换。引脚的硬件配置由各虚拟机共享。回调应尽快返回，耗时操作放到任务中。输入没有软件去抖，事件队列繁忙时可能丢弃边沿。虚拟机重启后要重新登记。
+
+`lp.WAKE` 仍通过 [网络与唤醒回调](#9-网络与唤醒回调) 通知休眠恢复。唤醒脚中断回调以底层是否派发引脚中断为准。
 
 **返回**
 
@@ -750,7 +783,14 @@ lp.wkpad(pad, enable, pos, neg, pull_up, pull_down)
 - 失败：抛错
 
 ```lua
-lp.wkpad(0, true, false, true, true, false)
+local lp = require("lp")
+local log = require("log")
+
+-- WAKEUP0 上拉，下降沿触发。清醒时可以收到引脚中断。
+lp.wkpad(0, true, false, true, true, false, function(pad, level)
+    log.info("WAKEUP%d level=%d", pad, level)
+end)
+
 local cfg = lp.wkpad(0)
 ```
 
@@ -1249,7 +1289,7 @@ release ─(票 →0)─→ 等 sleep_delay_ms ──→ 目标 = 创建时的 s
 
 | 摘要 | 可能原因 |
 | --- | --- |
-| `invalid sleep mode: N` | `set_mode` 传入的整数 `N` 不是合法档 |
+| `invalid lp mode: N` | `set_mode` 传入了无效的模式编号 `N` |
 | `reg_netcb not allowed in quick callback` | 在快捷回调里登记网络回调 |
 | `main vm not found` | 当前没有主脚本虚拟机 |
 | `register rt topic failed` | 内部网络事件 topic 登记失败 |
@@ -1262,6 +1302,8 @@ release ─(票 →0)─→ 等 sleep_delay_ms ──→ 目标 = 创建时的 s
 | `invalid wakeup pad, expect 0~5` | `wkpad` 的编号不在 0～5 |
 | `wakeup pad 0~2 cannot disable` | 对 WAKEUP0/1/2 传入 `enable=false`。这三根不能改回普通脚 |
 | `pull up and pull down together` | 上拉和下拉同时为真 |
+| `wkpad callback requires an enabled wakeup edge` | 登记回调时，唤醒功能关闭或没有启用边沿 |
+| `wkpad callback requires a Lua runtime` | 在没有 Lua 调度器的上下文登记或取消回调 |
 | `invalid sleep limit ms` | `sleep_limit` 的毫秒小于 0 或超过 32 位无符号上限 |
 | `invalid dstmr id, expect 0~6` | 深睡定时器编号不是 0～6 |
 | `invalid dstmr ms` | `dstmr` 的毫秒不是正数，或超过 32 位无符号上限 |
@@ -1395,7 +1437,7 @@ end
 | `lp.simslot()` | 查询 | `1\|2` |
 | `lp.simslot(0\|1\|2)` | 翻转或指定 | `1\|2` / 抛错 |
 | `lp.wkpad(pad)` | 只读 | 配置表 / 抛错 |
-| `lp.wkpad(pad, enable, pos, neg, pull_up, pull_down)` | 写入 | 无 / 抛错 |
+| `lp.wkpad(pad, enable, pos, neg, pull_up, pull_down [, cb])` | 写入，可登记引脚中断回调 | 无 / 抛错 |
 | `lp.wake_src()` | 无 | `WAKE_*` |
 | `lp.last_slp()` | 无 | `SLP_*` |
 | `lp.chg_pin()` | 无 | boolean |
@@ -1426,6 +1468,8 @@ end
 | `lp.MODE_LOW_POWER` | 1 |
 | `lp.MODE_LOW_POWER_2` | 2 |
 | `lp.MODE_PSM_PLUS` | 3 |
+| `lp.MODE_FLIGHT` | 4 |
+| `lp.MODE_FLIGHT_IDLE` | 5 |
 | `lp.NET_DETACHED` | 0 |
 | `lp.NET_ATTACHED` | 1 |
 | `lp.SIM_REMOVED` | 2 |

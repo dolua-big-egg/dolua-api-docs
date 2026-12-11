@@ -1,0 +1,20 @@
+{
+  "id": "ch390h_link_test",
+  "name": "CH390H 网口双向长测",
+  "version": "1.0.0",
+  "category": "network",
+  "hw": "中",
+  "tags": ["eth", "ch390h", "tcp"],
+  "entry": "main.lua",
+  "compatibility": {"modules": null, "chips": null, "boards": null, "sdk": "p027"},
+  "requires": {
+    "libs": ["eth", "gpio", "rt"],
+    "pins": [],
+    "peripherals": ["CH390H"],
+    "controllers": ["SPI0"],
+    "extras": [],
+    "network": true
+  },
+  "readme": "README.md",
+  "description": "NT26-PRO 通过 CH390H 与 Windows 上位机保持双向 TCP 流量，分别统计两端的接收帧、序号异常和校验错误。"
+}

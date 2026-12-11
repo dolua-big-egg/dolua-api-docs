@@ -1,5 +1,7 @@
 # mqtt
 
+使用 NT26-PRO 的 CH390H 时，可在 `eth.config` 的 `egress.mqtt` 中选择有线出口，默认走蜂窝。新建连接或重连时采用该选择。见 [eth 有线网络配置](eth.md)。
+
 **文档版本** `2.2.1`
 
 **固件版本** `1.4.3` 起修复 Lua 接收正文超过 8192 字节时被截断的问题，单次回调上限提高到 16384 字节，并增加顺序分片和重组字段。详见 [11.1 接收分片](#11-1-receive-chunks)。
@@ -462,6 +464,7 @@ mqtt.open(c, host, port, id) -- 错误：模块表上只有 create
 | 名称 | 实际类型 | 取值 |
 | --- | --- | --- |
 | `MqttClient` | userdata | `mqtt.create` 成功返回值 |
+| `netif` | string | `"eth"` 选择 NT26-PRO 的 CH390H，`"cell"` 选择蜂窝。每个实例独立配置 |
 | `host` | string | 非空；域名或 IP。配置里也可写 `server_host` / `ip` |
 | `port` | integer | `1`～`65535`。配置里也可写 `server_port` |
 | `client_id` | string | 可空串；缓存最长 127 字节 |
@@ -547,6 +550,14 @@ local c, err = mqtt.create(on_mqtt, {
 
 把目标设成 **要连上**，叫醒托管线程。成功 `true, "ok"` 只表示交出去了。
 
+配置表形式与 `update(cfg)` 使用相同字段。下例让这个实例经 CH390H 连接局域网服务器。另一个实例可在 `create` 时设置 `netif = "cell"`，同时经 4G 建连。
+
+```lua
+obj:open({host = "192.168.1.20", port = 1883, client_id = "nt26-lan", netif = "eth"})
+```
+
+未指定时，新实例跟随 `eth` 模块给 MQTT 配置的默认出口。后续 `open()`、位置参数形式或 `update` 省略 `netif` 时沿用实例已有设置。显式选定的链路离线时等待该链路恢复。基础型号接受 `"cell"`，`"eth"` 返回 `nil, "netif unavailable"`。
+
 **调用模式**
 
 ```lua
@@ -568,7 +579,7 @@ obj:open(host, port, client_id, username, password)
 | 形态 | 对端怎么处理 |
 | --- | --- |
 | 无参 | 不改 host/port/鉴权，用 `create` / `update` / 上次 `open` 已写入的值 |
-| 有参 | 至少 `host, port, client_id`。`username` / `password` 省略时写成空串 |
+| 位置参数 | 至少 `host, port, client_id`。`username` / `password` 省略时写成空串 |
 
 `port` 必须在 `1`～`65535`，否则抛 `port must be in [1..65535]`。只写 `open(host, port)` 会因缺少 `client_id` 抛错。
 
@@ -954,6 +965,7 @@ obj:platform("onenet")
 
 | key | 类型 | 默认 | 范围 | 何时生效 |
 | --- | --- | --- | --- | --- |
+| `netif` | string | 跟随协议的默认出口 | `"eth"` / `"cell"` | 域名解析、建连和自动重连走同一路，TLS 沿用该连接。已连时更新会在下次建连时生效 |
 | `server_host` / `host` / `ip` | string | 空 | 非空 | 下次建连前。三者按此优先序取第一个字符串 |
 | `server_port` / `port` | number | 1883 | 1～65535 | 下次建连前。先看 `server_port` |
 | `client_id` | string | `"lua_mqtt"` | 缓存最长 127 字节 | 下次 CONNECT 前 |

@@ -1,7 +1,17 @@
 {
   "version": 1,
   "projectInfo": {
-    "softwareVersion": "1.0.0"
+    "softwareVersion": "1.0.0",
+    "cloudUserGroups": [
+      {
+        "id": "",
+        "name": ""
+      },
+      {
+        "id": "",
+        "name": ""
+      }
+    ]
   },
   "main": "main.lua",
   "modules": [],

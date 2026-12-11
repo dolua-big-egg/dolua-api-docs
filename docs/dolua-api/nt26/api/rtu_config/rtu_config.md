@@ -39,6 +39,7 @@
 - [27. `[sms]` / `[sms.N]`](#27-sms--smsn)
 - [28. `[dbg]`](#28-dbg)
 - [28.1 `[sim]`](#281-sim)
+- [28.2 `[network]`](#282-network)
 - [29. 占位符映射](#29-占位符映射)
 - [30. 未接入的段](#30-未接入的段)
 - [31. 错误与返回约定](#31-错误与返回约定)
@@ -352,6 +353,7 @@ IO：`[io.N]` 的 N 是 GPIO 编号 **1～39**，对应内部脚 0～38。`[io.1
 | `sms` | `[sms]`、`[sms.N]` N=1..10 | 短信转发 |
 | `dbg` | `[dbg]` | 远程调试 MQTT（独立链路） |
 | `sim` | `[sim]` | 禁用外部卡槽 2；`sim_hot` 决定是否启动 SIM 热插拔 |
+| `network` | `[network]` | NT26-PRO 开机时选择一种外部网络接入方式 |
 
 未列出的模块名（例如 `[script.1]`）整段失败，错误见第 31 节。
 
@@ -370,6 +372,7 @@ N = 1..4。读出该通道当前配置，只改出现的 key，写回。同一�
 | key | 类型 | 范围 | 独立作用 |
 | --- | --- | --- | --- |
 | `enable` | 布尔 | 0/1 | 协议通道使能。任务要再靠 `[task.N]` |
+| `netif` | 字符串 | `default`、`eth`、`cell` | 本通道的网络出口。NT26-PRO 的 `eth` 使用 CH390H，`cell` 使用蜂窝。`default` 继承该协议的默认值，初始走蜂窝 |
 | `protocol` | 整数 | 0=TCP，1=UDP | 选哪套参数去连 |
 | `host` | 字符串 | 最长 127 | **总覆盖**：同时写 `tcp_host` 与 `udp_host` |
 | `port` | 整数 | 0～65535 | **总覆盖**：同时写 `tcp_port` 与 `udp_port` |
@@ -416,6 +419,7 @@ N = 1..4。主题槽见第 11 节，不要写在本段。
 | key | 类型 | 范围 | 独立作用 |
 | --- | --- | --- | --- |
 | `enable` | 布尔 | 0/1 | MQTT 通道使能 |
+| `netif` | 字符串 | `default`、`eth`、`cell` | 本通道的网络出口。NT26-PRO 的 `eth` 使用 CH390H，`cell` 使用蜂窝。`default` 继承该协议的默认值，初始走蜂窝 |
 | `host` | 字符串 | 最长 127 | **别名**，写入 `server_host` |
 | `port` | 整数 | 0～65535 | **别名**，写入 `server_port` |
 | `server_host` | 字符串 | 最长 127 | broker 主机 |
@@ -847,7 +851,7 @@ key 可带或不带 `mrst.` 前缀（`u_ndata` ≡ `mrst.u_ndata`）。
 | --- | --- | --- | --- |
 | `timer_get_config_enable` | 布尔 | 0/1 | 是否按小时定时拉配置 |
 | `timer_get_config_hour` | 整数 | 0～23 | 每天的这个整点拉 |
-| `first_boot_get_config` | 布尔 | 0/1 | 首次开机第一次驻网时拉一次 |
+| `first_boot_get_config` | 布尔 | 0/1 | 每次开机首次驻网时拉一轮配置和脚本，同次开机重新驻网不重拉 |
 | `script_rollback_enable` | 布尔 | 0/1 | `0`（默认）：脚本 OTA 覆盖当前槽并直接提交。`1`：写对侧槽 + trial，需 `script.confirm` / AT 确认，否则回滚 |
 
 联合：`timer_get_config_enable=0` 时小时字段仍入库但不跑定时。回滚开关不影响本文件解析，只影响之后的脚本包部署。写 KV 后，运行态要等重启由加载器再读。
@@ -928,6 +932,23 @@ sim_hot=1
 ```
 
 ---
+
+## 28.2 `[network]`
+
+NT26-PRO 在初始化 USB 前读取本段。修改文件后重启生效。
+
+```ini
+[network]
+external=usb_rndis
+```
+
+| `external` | 启用的外部接入 |
+| --- | --- |
+| `usb_rndis` | USB RNDIS 网卡。4G 绑定沿用已有的 RNDIS 开关和保存策略。 |
+| `usb_ppp` | USB PPP 拨号串口。 |
+| `eth` | 选择 CH390H 以太网，关闭 USB RNDIS 和 PPP，保留 USB AT、日志、下载和 HID。可用 Lua [`eth`](../network/eth.md) 配置并启动 lwIP 有线网卡、4G 网关和本机服务。 |
+
+未填写 `external` 时兼容 `[usb]` 的 `mode=rndis` 或 `mode=ppp`。两项都未配置时默认 `usb_rndis`。非法值会记录配置错误并在开机时回到默认值。
 
 ## 29. 占位符映射
 

@@ -9,7 +9,7 @@
 
 按抓回来的正文做。正文里的文档链接继续用 `dolua_fetch_docs` 打开。网页若仍写 `doiot_*`，调用时把前缀换成 `dolua_`（例如 `doiot_write_file` → `dolua_write_file`）。工程标志文件名仍是 `doiot_lua_project.luaproj`。不要用编辑器自带的网页抓取。不要把抓到的全文贴给用户。
 
-当前插件 **Lua workspace**（工程仓库根，不是单个工程）：`d:\307n\now-new2\PLAT\dolua\examples`
+当前插件 **Lua workspace**（工程仓库根，不是单个工程）：`D:\307n\now-new2\ecsdk\migration-work\p027\PLAT\dolua\examples`
 当前插件 demo 目录：`C:\Users\admin\Documents\DoIoT\lua-demo`
 
 这两条路径只在本地。网页 skill 里的 `<workspace>`、`<demo>` 就是这两行。

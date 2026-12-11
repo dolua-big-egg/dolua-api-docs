@@ -234,7 +234,7 @@ OK
 
 ## 5. AT+LP {#5-atlp}
 
-设置 / 查询低功耗模式。模式是**字符串**，不是数字（数字入口是 [AT+PMU](sys.md#8-atpmu)）。
+设置或查询工作模式，使用下表中的字符串。
 
 | 字符串 | 含义 |
 | --- | --- |
@@ -242,8 +242,10 @@ OK
 | `low_power` | 低功耗，CPU 降频 |
 | `low_power2` | 超低功耗（无网络侧更省） |
 | `psm` | PSM+，唤醒即复位 |
+| `flight` | 飞行模式，关闭蜂窝网络，CPU 保持活动 |
+| `flight_idle` | 关闭蜂窝网络，空闲时用 WFI 和动态降频，睡眠深度最高为 Idle |
 
-大小写不敏感。写入后立刻按该模式管理睡眠深度。
+模式名大小写不敏感。进入 `flight` 或 `flight_idle` 后，TCP、UDP、MQTT 暂停连接和重连。切回 `normal` 或 `low_power` 后重新驻网，协议任务按原配置重连。
 
 ### 5.1 测试
 
@@ -252,7 +254,7 @@ AT+LP=?
 ```
 
 ```lua
-+LP: ("normal"|"low_power"|"low_power2"|"psm")
++LP: ("normal"|"low_power"|"low_power2"|"psm"|"flight"|"flight_idle")
 set: AT+LP="mode"
 query: AT+LP or AT+LP?
 
@@ -286,16 +288,26 @@ AT+LP="low_power"
 | reason | 可能原因 |
 | --- | --- |
 | `param` | 缺参或不是字符串 |
-| `mode` | 不是上表四个词 |
+| `mode` | 模式名不在上表 |
 
 ### 5.4 示例
 
 ```lua
-AT+LP="psm"
-+LP: "psm"
+AT+LP="flight"
++LP: "flight"
 
 OK
 ```
+
+用下面的指令进入飞行空闲模式，查询已应用的模式，然后恢复联网。
+
+```text
+AT+LP="flight_idle"
+AT+LP?
+AT+LP="normal"
+```
+
+设置返回 `OK` 后，LP 线程异步切换模式。可等 `AT+LP?` 返回 `+LP: "flight_idle"`，再用 `AT+CFUN?` 确认蜂窝射频已关闭（`+CFUN: 0`）。在 `flight_idle` 期间启用 WFI 动态降频，退出后恢复平台配置中的 WFI 策略。
 
 ---
 
@@ -748,6 +760,8 @@ OK
 
 ## 12. AT+RNDIS {#12-atrndis}
 
+对 NT26-PRO，开机选择 `[network] external=usb_ppp` 或 `eth` 时，`AT+RNDIS?` 返回 `+RNDIS: 0,0`，`AT+RNDIS=1` 和 `AT+RNDISSAVE=1` 返回失败。见 [外部网络配置](../../api/rtu_config/rtu_config.md#282-network)。
+
 USB 当 4G 网卡的**本次**开关。**不写**开机策略。开机策略用 `RNDISSAVE`。
 
 ### 12.1 测试
@@ -879,7 +893,7 @@ OK
 | reason | 指令 | 含义 |
 | --- | --- | --- |
 | `param` | LP / WKPAD / DSTMR / SIMCFG（短 reason 分支）/ RNDIS / RNDISSAVE | 形态不对 |
-| `mode` | LP | 不是四个模式串 |
+| `mode` | LP | 模式名不受支持 |
 | `pad` | WKPAD | 编号不在 0～5 |
 | `disable` | WKPAD | 对唤醒脚 0～2 传入关闭 |
 | `pull` | WKPAD | 上拉和下拉同时为 1 |

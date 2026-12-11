@@ -1,0 +1,25 @@
+{
+  "id": "script_pull",
+  "name": "cloud_script_pull",
+  "version": "1.0.0",
+  "category": "os",
+  "hw": "低",
+  "tags": ["script", "ota", "5giot"],
+  "entry": "main.lua",
+  "compatibility": {
+    "modules": null,
+    "chips": null,
+    "boards": null,
+    "sdk": "p027"
+  },
+  "requires": {
+    "libs": ["script", "rt", "lp", "log"],
+    "pins": [],
+    "peripherals": [],
+    "controllers": [],
+    "extras": [],
+    "network": true
+  },
+  "readme": "README.md",
+  "description": "验证首次驻网拉取、配置完成回调补发、单字节云端版本查询和手动更新。"
+}

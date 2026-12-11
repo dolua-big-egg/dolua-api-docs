@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "displayName": "cloud_script_pull",
+  "projectInfo": {
+    "softwareVersion": "1.0.1"
+  },
+  "main": "main.lua",
+  "modules": [],
+  "configs": [
+    "manifest.json"
+  ],
+  "selectedConfig": "manifest.json",
+  "internal": [],
+  "checked": [
+    "main.lua"
+  ],
+  "othersOrder": [
+    "README.md"
+  ]
+}
