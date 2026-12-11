@@ -1,14 +1,25 @@
--- 方波信号接 PIN23（GPIO2），信号源与模块共地。
--- 示例将普通 IO 域设为 3.3 V，输入高电平应为 3.3 V。
+-- 用一根跳线连接 PIN54（GPIO3，PWM 输出）和 PIN23（GPIO2，capture 输入）。
+-- UART1 使用 115200 8N1，无流控。发送 PWM 1000 可将 PWM 改为 1000 Hz。
+-- 测外部方波时设 PWM_ENABLED = false，外部信号接 PIN23，信号源与模块共地。
+-- 示例将普通 IO 域设为 3.3 V。
 
 local capture = require("capture")
 local gpio = require("gpio")
 local info = require("info")
 local log = require("log")
+local pwm = require("pwm")
 local rt = require("rt")
+local rtu = require("rtu")
+local uart = require("uart")
 
-local PIN = 23
-local TIMER_ID = 0
+local CAPTURE_PIN = 23
+local CAPTURE_TIMER = 0
+local PWM_ENABLED = true
+local PWM_PIN = 54  -- TIMER2
+local PWM_HZ = 240
+local PWM_DUTY = 50
+local PWM_MAX_HZ = 13000000  -- 26 MHz、50% 占空比时每周期至少两个 tick
+local UART_ID = uart.UART1
 local MAX_PULSE_US = 1000000
 local SIGNAL_TIMEOUT_MS = 3000
 local REPORT_MS = 1000
@@ -29,8 +40,22 @@ end
 
 gpio.volt(gpio.NORMAL, 3.3)
 
-local input, err = capture.open(capture.INPUT_PINNO, PIN, {
-    timer = TIMER_ID,
+if PWM_ENABLED then
+    local ok, uart_err = uart.config(UART_ID, {
+        baudrate = 115200,
+        data_bits = 8,
+        stop_bits = 1,
+        parity = 0,
+        flow_control = 0,
+    })
+    if not ok then
+        log.error("UART1 配置失败 %s", tostring(uart_err))
+        return
+    end
+end
+
+local input, err = capture.open(capture.INPUT_PINNO, CAPTURE_PIN, {
+    timer = CAPTURE_TIMER,
     clk = capture.CLK_26M,
     edge = capture.EDGE_BOTH,
     pull = capture.PULL_DOWN,
@@ -54,6 +79,46 @@ if not started then
     input:close()
     log.error("capture start failed: %s", tostring(start_err))
     return
+end
+
+local output
+if PWM_ENABLED then
+    local ok, pwm_err = pcall(function()
+        output = pwm.open(pwm.INPUT_PINNO, PWM_PIN)
+        output:start({
+            mode = pwm.MODE_TIMER,
+            clk = pwm.CLK_26M,
+            freq = PWM_HZ,
+            duty = PWM_DUTY,
+        })
+        uart.reg(UART_ID, function(id, data)
+            if not data:find("%S") then
+                return
+            end
+            local hz = tonumber(data:match("^%s*[Pp][Ww][Mm][ \t]+(%d+)%s*$"))
+            if not hz or hz < 1 or hz > PWM_MAX_HZ then
+                uart.write(id, ("ERR send PWM <1-%d Hz>\r\n"):format(PWM_MAX_HZ))
+            elseif output:set_freq(hz) then
+                last_sample_ms = nil
+                uart.write(id, ("OK PWM %d Hz\r\n"):format(hz))
+            else
+                uart.write(id, "ERR PWM set_freq failed\r\n")
+            end
+        end)
+    end)
+    if not ok then
+        if output then
+            output:close()
+        end
+        input:close()
+        log.error("PWM 回环初始化失败 %s", tostring(pwm_err))
+        return
+    end
+    rtu.option("pass_up", false)
+    rtu.option("pass_down", false)
+    log.info("回环 PIN%d -> PIN%d，PWM %d Hz，设定占空比 %d%%",
+             PWM_PIN, CAPTURE_PIN, PWM_HZ, PWM_DUTY)
+    log.info("UART1 115200 8N1，发送 PWM 1000 可设置频率")
 end
 
 while true do

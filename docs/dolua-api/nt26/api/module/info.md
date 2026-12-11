@@ -1,6 +1,6 @@
 # info
 
-**文档版本** `1.1.1`
+**文档版本** `1.2.0`
 
 纯函数查询模块：本机身份、驻网/信号/小区、默认 APN、本机时钟。没有对象、没有回调。授时写钟走 [`ntp`](../network/ntp.md) / [`sys`](sys.md)，本模块只读（APN 和 `cfun` 除外）。
 
@@ -25,6 +25,7 @@ local info = require("info")
     - [`info.cfun`](#info-cfun)
     - [`info.csq`](#info-csq)
     - [`info.cereg`](#info-cereg)
+    - [`info.attach`](#info-attach)
     - [`info.islink`](#info-islink)
     - [`info.signal`](#info-signal)
   - [6.3 小区](#63-小区)
@@ -45,7 +46,7 @@ local info = require("info")
 按需点名查询，没有 `open`：
 
 1. 身份：`imei` / `imsi` / `iccid`。
-2. 驻网：`cfun`、`cereg`、`islink`、`csq` / `signal`。
+2. 驻网：`cfun`、`cereg`、`attach`、`islink`、`csq` / `signal`。
 3. 小区：`serv_cell`、`mult_cell`。
 4. 默认承载 APN（CID=1，写入协议栈 NVM）：`getapn` / `setapn` / `apn_factory_reset`。
 5. 本机时间：`time` / `times` / `timestamp`；是否已授时：`time_ready` / `nitz_ready`。开机单调时钟：`tick` / `tick_ms`（与墙钟无关）。
@@ -169,7 +170,7 @@ info.imsi()
 | `imsi` | 国际移动用户识别码，标识 **SIM 签约** | SIM | 没插卡或未读到：`nil` |
 | `iccid` | SIM 卡集成电路卡号，标识 **这张卡** | SIM，固定 20 位数字 | 同上 |
 
-IMEI 换机不变、换卡不变；IMSI/ICCID 换卡就变。业务上常用 IMEI 当设备 ID，ICCID 当卡号。
+IMEI 标识模组，换卡不变，换模组通常会变；IMSI/ICCID 随 SIM 改变。业务上常用 IMEI 当设备 ID，ICCID 当卡号。三者保持字符串，不能转成浮点数后再传到网页。
 
 ---
 
@@ -188,6 +189,7 @@ IMEI 换机不变、换卡不变；IMSI/ICCID 换卡就变。业务上常用 IME
 | --- | --- | --- | --- |
 | `cfun(GET)` | 射频/协议栈功能级 | 第二返回值 `1`（全功能） | `0` 最小、`4` 关射频 |
 | `cereg` | 是否已向网络 **注册**（EPS/CEREG） | `1` 本地 / `5` 漫游 | `2` 还在搜；`0`/`3`/`4` 未注册或被拒 |
+| `attach` | 分组域附着（CGATT） | `1` 已附着 | `0` 未附着；`-1` 查询失败 |
 | `islink` | 默认 CID=1 的 **PDP 是否激活** | `== 1` | `0`：已注册也可能还没激活；`-1` 读失败 |
 | `csq` / `signal` | 无线质量 | CSQ 约 ≥10 能用，≥20 较好 | `99` 未知；数值高不等于已经 `islink==1` |
 
@@ -293,6 +295,18 @@ end
 
 ---
 
+#### `info.attach()` {#info-attach}
+
+`info.attach() -> integer`，无参数，只查询分组域附着状态，与 `AT+CGATT?` 使用同一底层查询：
+
+| 返回值 | 含义 |
+| --- | --- |
+| `1` | 已附着 |
+| `0` | 未附着 |
+| `-1` | 查询或加锁失败，不等同于未附着 |
+
+此接口不改变附着状态。与 `cereg`、`islink` 分别表示网络注册、分组域附着、CID 1 数据承载激活；不得互相替代，也不能据此保证公网可达。同步查询期间不会让出 Lua 协程。Lua 中 `0` 为真，必须写 `info.attach() == 1`。
+
 #### `info.islink()` {#info-islink}
 
 ```lua
@@ -354,13 +368,15 @@ info.serv_cell()
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
-| `mcc` | integer | 移动国家码，中国移动/联通/电信均为 `460` |
-| `mnc` | integer | 移动网号，如 `00`/`02`/`04`/`07` 等（按运营商，以卡为准） |
+| `mcc` | integer | 兼容旧接口的 PLMN BCD 编码整数，例如 `0x460`；不是十进制 `460` |
+| `mnc` | integer | 兼容旧接口的 MNC BCD 编码整数，不包含位数标记 |
+| `mcc_text` | string | 国家码数字字符串，例如 `"460"`，保留三位 |
+| `mnc_text` | string | 网络码数字字符串，例如 `"00"`、`"010"`，保留协议栈标记的两位/三位长度 |
 | `tac` | integer | 跟踪区码（Tracking Area Code） |
 | `cell_id` | integer | 小区标识（ECI / Cell ID） |
 | `snr` | integer | 该小区信噪比，单位 dB |
 
-`mcc`+`mnc` 标识 PLMN（运营商网络）。做定位/运维上报时带上 `tac`+`cell_id`。这里 **没有** RSRP/RSRQ，质量看 `signal()` 或 `mult_cell`。
+显示 PLMN（运营商网络）优先用 `mcc_text`+`mnc_text`，不要直接把旧 BCD 整数当十进制显示。做定位/运维上报时带上 `tac`+`cell_id`。这里 **没有** RSRP/RSRQ，质量看 `signal()` 或 `mult_cell`。
 
 #### `info.mult_cell()`
 
@@ -543,7 +559,7 @@ info.tick_ms()
 | 接口 | 结构 |
 | --- | --- |
 | `signal` | `{ csq, snr, rsrp, rsrq }`，见 [signal](#info-signal) |
-| `serv_cell` | `{ mcc, mnc, tac, cell_id, snr }`，见 [6.3](#63-小区) |
+| `serv_cell` | `{ mcc, mnc, mcc_text, mnc_text, tac, cell_id, snr }`，见 [6.3](#63-小区) |
 | `mult_cell` | `{ count, [1]=项, … }`；项含 `is_serving` / `cell_info_valid` / 标识 / `snr` `rsrp` `rsrq` |
 | `time` | 见下表 |
 | `getapn` | `{ apn, user, pass, auth }` |
@@ -746,3 +762,4 @@ end
 | 1.0.1 | 2026-09-04 | 修正跨目录文档链接，demo 路径改为 examples/ |
 | 1.1.0 | 2026-09-05 | 补全错误与返回约定：抛错摘要、无错误码失败形态与可能原因 |
 | 1.1.1 | 2026-11-09 | 澄清 APN 查询返回 PDP 配置，以及写入后需重新附着的生效时机 |
+| 1.2.0 | 2026-12-11 | 新增只读 `attach()`；服务小区增加保留位数的 MCC/MNC 字符串，澄清旧数值字段为 BCD |

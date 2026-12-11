@@ -21,16 +21,21 @@
       "gpio",
       "info",
       "log",
-      "rt"
+      "pwm",
+      "rt",
+      "rtu",
+      "uart"
     ],
     "pins": [],
     "peripherals": [],
     "controllers": [
-      "TIMER0"
+      "TIMER0",
+      "TIMER2",
+      "UART1"
     ],
     "extras": [],
     "network": false
   },
   "readme": "",
-  "description": "用 capture 测量 PIN23（GPIO2）上 3.3 V 方波的频率和高电平占空比，每秒输出一次。"
+  "description": "PIN54 默认输出 240 Hz、50% 占空比的 3.3 V PWM，跳线接 PIN23 后每秒输出实测结果。UART1 发送 PWM 1000 可改为 1000 Hz。"
 }

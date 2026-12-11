@@ -1166,7 +1166,7 @@ local server = assert(http.server {
 
 在脚本工程的“内置文件系统”加入并勾选 `admin.html`，存储位置选择 **blob**。格式与 LVGL 图片 `{ublob="photo.jpg"}` 一致；字段值是带引号的文件名。下载后浏览器访问 `http://192.168.4.1/`，其中 IP 以 ETH 实际地址为准。
 
-完整工程：[http_server](../../../../../examples/nt26/network/http/http_server)。示例同时启用 DHCP、4G NAT 和 TCP 9000 AT，页面提供状态查询及 POST 回显。
+完整工程：[http_server](../../../../../examples/nt26/network/http/http_server)。示例同时启用 DHCP、4G NAT 和 TCP 9000 AT，页面提供状态查询及 POST 回显。`/api/status` 在网口状态之外返回 IMEI/ICCID/IMSI、固件版本、蜂窝注册/附着/PDP、服务小区和信号质量；设备定期采样，HTTP 回调读取缓存。字段与采样语义见例程 README。
 
 ### 启动选项
 

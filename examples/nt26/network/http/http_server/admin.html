@@ -30,6 +30,44 @@
     <h1>设备后台</h1>
     <p class="note">这个页面由设备内置的 admin.html 提供。状态通过 Lua HTTP 接口读取，无需联网加载网页资源。</p>
     <p id="message" role="status" aria-live="polite">正在读取设备状态…</p>
+    <div class="actions"><button id="refresh" type="button">刷新状态</button><a href="/hello">查看 Lua 字符串网页</a></div>
+    <section aria-labelledby="device-title">
+      <h2 id="device-title">设备与 SIM</h2>
+      <dl>
+        <dt>固件版本</dt><dd id="firmware">—</dd>
+        <dt>SDK 版本</dt><dd id="sdk">—</dd>
+        <dt>构建时间</dt><dd id="build">—</dd>
+        <dt>运行时间</dt><dd id="uptime">—</dd>
+        <dt>IMEI</dt><dd id="imei">—</dd>
+        <dt>ICCID</dt><dd id="iccid">—</dd>
+        <dt>IMSI</dt><dd id="imsi">—</dd>
+      </dl>
+    </section>
+    <section aria-labelledby="cellular-title">
+      <h2 id="cellular-title">4G 蜂窝状态</h2>
+      <dl>
+        <dt>射频功能</dt><dd id="cfun">—</dd>
+        <dt>网络注册</dt><dd id="registration">—</dd>
+        <dt>分组域附着</dt><dd id="attach">—</dd>
+        <dt>PDP 数据连接</dt><dd id="pdp">—</dd>
+        <dt>默认 APN 配置</dt><dd id="apn">—</dd>
+        <dt>信号强度 CSQ</dt><dd id="csq">—</dd>
+        <dt>信噪比 SNR</dt><dd id="snr">—</dd>
+        <dt>RSRP 档位</dt><dd id="rsrp">—</dd>
+        <dt>RSRQ 档位</dt><dd id="rsrq">—</dd>
+      </dl>
+      <p class="note">注册、附着和数据连接是独立状态。RSRP / RSRQ 显示协议栈原始档位；数据连接已激活不代表互联网一定可达。</p>
+      <p id="sample" class="note">正在采集蜂窝信息…</p>
+    </section>
+    <section aria-labelledby="cell-title">
+      <h2 id="cell-title">基站 / 服务小区</h2>
+      <dl>
+        <dt>国家码 MCC</dt><dd id="mcc">—</dd>
+        <dt>网络码 MNC</dt><dd id="mnc">—</dd>
+        <dt>跟踪区 TAC</dt><dd id="tac">—</dd>
+        <dt>小区标识 ECI</dt><dd id="cell-id">—</dd>
+      </dl>
+    </section>
     <section aria-labelledby="network-title">
       <h2 id="network-title">网络状态</h2>
       <dl>
@@ -40,7 +78,6 @@
         <dt>蜂窝 IPv4</dt><dd id="wan">—</dd>
         <dt>AT 服务</dt><dd id="at">—</dd>
       </dl>
-      <div class="actions"><button id="refresh" type="button">刷新状态</button><a href="/hello">查看 Lua 字符串网页</a></div>
     </section>
     <section aria-labelledby="echo-title">
       <h2 id="echo-title">后台接口测试</h2>
@@ -54,6 +91,54 @@
   </main>
   <script>
     const el = id => document.getElementById(id);
+    const text = value => value === undefined || value === null || value === "" ? "未就绪" : String(value);
+    const states = {
+      registration:{0:"未注册",1:"已注册（本地）",2:"正在搜网 / 注册",3:"注册被拒绝",4:"未知",5:"已注册（漫游）"},
+      attach:{0:"未附着",1:"已附着"},
+      pdp:{0:"未激活",1:"已激活（CID 1）"},
+      cfun:{0:"最小功能",1:"全功能",4:"射频关闭"}
+    };
+    function state(name, value) {
+      if (value === undefined || value === null || value === -1) return "未知 / 查询失败";
+      return (states[name][value] || "状态") + " (" + value + ")";
+    }
+    function identifier(value) {
+      return Number.isInteger(value) && value >= 0 ? value + " / 0x" + value.toString(16).toUpperCase() : "未就绪";
+    }
+    function measurement(value, minimum, maximum, unit) {
+      return Number.isFinite(value) && value >= minimum && value <= maximum ? value + unit : "未知";
+    }
+    function render(s) {
+      const d = s.device || {}, c = s.cellular || {}, signal = c.signal || {}, cell = c.serving_cell || {};
+      const version = d.firmware || {}, sample = s.sample || {};
+      el("firmware").textContent = text(version.app);
+      el("sdk").textContent = text(version.sdk);
+      el("build").textContent = text(version.btime);
+      el("uptime").textContent = Number.isFinite(d.uptime_ms) ? Math.floor(d.uptime_ms / 1000) + " 秒" : "未就绪";
+      for (const key of ["imei", "iccid", "imsi"]) el(key).textContent = text(d[key]);
+      for (const key of ["registration", "attach", "pdp", "cfun"]) el(key).textContent = state(key, c[key]);
+      el("apn").textContent = c.apn === "" ? "自动 / 未配置" : text(c.apn);
+      el("csq").textContent = measurement(signal.csq, 0, 31, " / 31");
+      el("snr").textContent = measurement(signal.snr_db, -20, 40, " dB");
+      el("rsrp").textContent = measurement(signal.rsrp_raw, -17, 97, "（档位）");
+      el("rsrq").textContent = measurement(signal.rsrq_raw, -30, 46, "（档位）");
+      el("mcc").textContent = text(cell.mcc_text);
+      el("mnc").textContent = text(cell.mnc_text);
+      el("tac").textContent = identifier(cell.tac);
+      el("cell-id").textContent = identifier(cell.cell_id);
+      const missing = Object.keys(sample.errors || {});
+      el("sample").textContent = !sample.ready ? "正在采集蜂窝信息…" :
+        (sample.stale ? "数据已过期 · " : "") +
+        (Number.isFinite(sample.age_ms) ? Math.floor(sample.age_ms / 1000) + " 秒前采集" : "等待新采样") +
+        " · 设备约每 10 秒采集一次" + (sample.busy ? " · 正在采集下一轮" : "") +
+        (missing.length ? " · 部分信息尚未就绪：" + missing.join(", ") : "");
+      el("address").textContent = text(s.address);
+      el("mac").textContent = text(s.mac);
+      el("link").textContent = s.link_up ? "已连接" : "未连接";
+      el("speed").textContent = s.link_up ? s.speed_mbps + " Mbps · " + (s.full_duplex ? "全双工" : "半双工") : "—";
+      el("wan").textContent = s.nat && s.nat.wan_ip && s.nat.wan_ip !== "0.0.0.0" ? s.nat.wan_ip : "尚未就绪";
+      el("at").textContent = s.at_listening ? "正在监听 TCP 9000" : "未监听";
+    }
     async function call(url, options) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
@@ -64,15 +149,11 @@
       } finally { clearTimeout(timer); }
     }
     async function refresh() {
+      if (el("refresh").disabled) return;
       el("refresh").disabled = true;
       try {
         const s = JSON.parse(await call("/api/status"));
-        el("address").textContent = s.address;
-        el("mac").textContent = s.mac || "—";
-        el("link").textContent = s.link_up ? "已连接" : "未连接";
-        el("speed").textContent = s.speed_mbps + " Mbps · " + (s.full_duplex ? "全双工" : "半双工");
-        el("wan").textContent = s.nat && s.nat.wan_ip !== "0.0.0.0" ? s.nat.wan_ip : "尚未就绪";
-        el("at").textContent = s.at_listening ? "正在监听 TCP 9000" : "未监听";
+        render(s);
         el("message").textContent = "状态已更新 · " + new Date().toLocaleTimeString();
       } catch (e) { el("message").textContent = "读取失败，请检查网线与设备：" + e.message; }
       finally { el("refresh").disabled = false; }
@@ -88,6 +169,7 @@
       finally { this.disabled = false; }
     };
     refresh();
+    setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   </script>
 </body>
 </html>

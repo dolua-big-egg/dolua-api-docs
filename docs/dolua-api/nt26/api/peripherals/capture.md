@@ -425,7 +425,11 @@ local us = dt * 1000000 / meta.clk_hz
 
 ## 11. 完整示例
 
-[方波频率和占空比测量](../../../../../examples/nt26/peripherals/capture/square_wave)将普通 IO 域设为 3.3 V，在 PIN23（GPIO2）接入方波。触发规则每次交付一个完整周期的三个边沿，Lua 回调更新频率和高电平占空比，主协程每秒打印一次。默认接受 1 µs～1 s 的高、低脉冲，连续 3 秒没有有效周期时显示等待信号。
+[方波频率和占空比测量](../../../../../examples/nt26/peripherals/capture/square_wave)将普通 IO 域设为 3.3 V。默认由 `pwm` 用 TIMER2 在 PIN54（GPIO3）输出 240 Hz、50% 占空比的方波，用跳线接到 PIN23（GPIO2），由 TIMER0 捕获。测外部方波时，将示例中的 `PWM_ENABLED` 设为 `false`，将外部信号接到 PIN23 并共地。
+
+回环模式下，UART1 用 115200 8N1、无流控，收包回调处理 `PWM <整数频率>`。每次发送一条命令，末尾可带回车换行。例如发送 `PWM 1000`，成功返回 `OK PWM 1000 Hz`。输出保持 50% 占空比，参数范围为 1～13,000,000 Hz。示例运行时关闭 DTU 上下行透传。
+
+触发规则每次交付一个完整周期的三个边沿，Lua 回调更新频率和高电平占空比，主协程每秒打印一次。默认接受 1 µs～1 s 的高、低脉冲，连续 3 秒没有有效周期时显示等待信号。
 
 红外接收头解 NEC：[`examples/nt26/peripherals/capture/ir`](../../../../../examples/nt26/peripherals/capture/ir)。DATA 接 PIN22，TIMER0，26 MHz 双边沿。回调只投递，状态机在工作协程里。
 
